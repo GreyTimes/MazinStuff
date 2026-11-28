@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong>Version 2.0.0</strong> · Java 21 · JavaFX 21
+  <strong>Version 2.0.1</strong> · Java 21 · JavaFX 21
 </p>
 
 ## Overview
@@ -19,6 +19,17 @@
 It combines multiple maze-generation algorithms, graph-based pathfinding, interactive gameplay and extensive visual customization in one application.
 
 Whether you want to experiment with algorithms, create interesting labyrinths or challenge yourself by navigating through them, MazinStuff provides the tools to do so.
+
+## What's New
+
+### Version 2.1.0
+
+- Optimized maze-generation algorithms.
+- Improved BFS, DFS and Dijkstra pathfinding implementations.
+- Reduced unnecessary rendering operations.
+- Improved canvas update handling.
+- Optimized maze construction and graph traversal.
+- Improved maze save/load compatibility.
 
 ## Features
 
@@ -222,11 +233,16 @@ MazinStuff/
 ├── src/
 │   ├── main/
 │   │   ├── java/
-│   │   │   ├── app/
-│   │   │   ├── model/
-│   │   │   ├── generator/
-│   │   │   ├── solver/
-│   │   │   └── view/
+│   │   │   └── com/greytimes/mazinstuff/
+│   │   │       ├── controller/
+│   │   │       ├── gameplay/
+│   │   │       ├── generator/
+│   │   │       ├── model/
+│   │   │       │   ├── configuration/
+│   │   │       │   ├── grid/
+│   │   │       │   └── topology/
+│   │   │       ├── solver/
+│   │   │       └── view/
 │   │   └── resources/
 │   └── test/
 ├── packaging/
