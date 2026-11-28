@@ -9,10 +9,13 @@ import com.greytimes.mazinstuff.model.topology.PolarCell;
 import com.greytimes.mazinstuff.model.configuration.MazeThemeConfig;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
@@ -22,12 +25,460 @@ public class CircularRenderer implements MazeRenderer {
     private static final double PADDING = 18.0;
     private static final double START_ANGLE = -Math.PI / 2.0;
     private static final double TWO_PI = Math.PI * 2.0;
+
     private boolean darkMode = true;
+
     private Set<Cell> highlightedCells = Collections.emptySet();
+
     private Cell hoveredCell;
+
     private Double playerScreenX;
     private Double playerScreenY;
-    private MazeThemeConfig themeConfig = new MazeThemeConfig(MazeThemeConfig.ThemePreset.DEFAULT_DARK);
+
+    private MazeThemeConfig themeConfig =
+            new MazeThemeConfig(MazeThemeConfig.ThemePreset.DEFAULT_DARK);
+
+    // --------------------------------------------------
+    // GEOMETRY CACHE
+    // --------------------------------------------------
+
+    /*
+     * Geometry is expensive to calculate but does not normally
+     * change between frames.
+     *
+     * The cache is rebuilt when:
+     * - A different grid is supplied.
+     * - The canvas dimensions change.
+     * - A PolarCell's geometric properties change.
+     */
+
+    private MazeGrid cachedGrid;
+
+    private double cachedWidth = Double.NaN;
+    private double cachedHeight = Double.NaN;
+
+    private double cachedScale;
+
+    private List<PolarCell> cachedPolarCells = Collections.emptyList();
+
+    private final Map<PolarCell, PolarRenderData> geometryCache =
+            new IdentityHashMap<>();
+
+    // --------------------------------------------------
+    // CACHED GEOMETRY DATA
+    // --------------------------------------------------
+
+    private static final class PolarRenderData {
+
+        private final PolarCell cell;
+
+        private final boolean core;
+
+        private final double innerRadius;
+        private final double outerRadius;
+
+        private final double startAngle;
+        private final double endAngle;
+
+        private final int ringIndex;
+        private final int sectorIndex;
+        private final int sectorsInRing;
+
+        // Cached cell-fill polygon.
+
+        private final double[] fillX;
+        private final double[] fillY;
+        private final int fillPointCount;
+
+        // Cached core circle.
+
+        private final double coreX;
+        private final double coreY;
+        private final double coreDiameter;
+
+        // Cached radial wall coordinates.
+
+        private final double radialX1;
+        private final double radialY1;
+        private final double radialX2;
+        private final double radialY2;
+
+        // The neighbour immediately preceding this sector.
+
+        private final PolarCell previousSectorNeighbor;
+
+        // Cached outer wall arcs.
+
+        private final List<OuterArc> outerArcs;
+
+        // Used for cells in the outermost ring.
+
+        private final ArcGeometry outermostArc;
+
+        private PolarRenderData(
+                PolarCell cell,
+                double centerX,
+                double centerY,
+                double scale,
+                int lastRing
+        ) {
+
+            this.cell = cell;
+
+            this.core = cell.isCore();
+
+            this.innerRadius = cell.getInnerRadius();
+            this.outerRadius = cell.getOuterRadius();
+
+            this.startAngle = cell.getStartAngle();
+            this.endAngle = cell.getEndAngle();
+
+            this.ringIndex = cell.getRingIndex();
+            this.sectorIndex = cell.getSectorIndex();
+            this.sectorsInRing = cell.getSectorsInRing();
+
+            // ------------------------------------------
+            // CACHE FILL GEOMETRY
+            // ------------------------------------------
+
+            if (core) {
+
+                fillX = null;
+                fillY = null;
+                fillPointCount = 0;
+
+                double radius = outerRadius * scale;
+
+                coreX = centerX - radius;
+                coreY = centerY - radius;
+                coreDiameter = radius * 2.0;
+
+            } else {
+
+                coreX = 0.0;
+                coreY = 0.0;
+                coreDiameter = 0.0;
+
+                int samples = Math.max(
+                        3,
+                        Math.min(
+                                48,
+                                (int) Math.ceil(
+                                        (endAngle - startAngle)
+                                                * outerRadius
+                                                * scale / 5.0
+                                )
+                        )
+                );
+
+                fillPointCount = (samples + 1) * 2;
+
+                fillX = new double[fillPointCount];
+                fillY = new double[fillPointCount];
+
+                int index = 0;
+
+                // Outer arc.
+
+                for (int i = 0; i <= samples; i++) {
+
+                    double angle = startAngle
+                            + (endAngle - startAngle) * i / samples;
+
+                    fillX[index] = centerX
+                            + Math.cos(angle) * outerRadius * scale;
+
+                    fillY[index] = centerY
+                            + Math.sin(angle) * outerRadius * scale;
+
+                    index++;
+                }
+
+                // Inner arc, in reverse order.
+
+                for (int i = samples; i >= 0; i--) {
+
+                    double angle = startAngle
+                            + (endAngle - startAngle) * i / samples;
+
+                    fillX[index] = centerX
+                            + Math.cos(angle) * innerRadius * scale;
+
+                    fillY[index] = centerY
+                            + Math.sin(angle) * innerRadius * scale;
+
+                    index++;
+                }
+            }
+
+            // ------------------------------------------
+            // CACHE RADIAL WALL COORDINATES
+            // ------------------------------------------
+
+            double cos = Math.cos(startAngle);
+            double sin = Math.sin(startAngle);
+
+            radialX1 = centerX + cos * innerRadius * scale;
+            radialY1 = centerY + sin * innerRadius * scale;
+
+            radialX2 = centerX + cos * outerRadius * scale;
+            radialY2 = centerY + sin * outerRadius * scale;
+
+            // ------------------------------------------
+            // FIND PREVIOUS SECTOR NEIGHBOUR
+            // ------------------------------------------
+
+            int previousSector =
+                    (sectorIndex - 1 + sectorsInRing) % sectorsInRing;
+
+            PolarCell previous = null;
+
+            for (Cell neighbor : cell.getNeighbors().keySet()) {
+
+                if (neighbor instanceof PolarCell polar
+                        && polar.getRingIndex() == ringIndex
+                        && polar.getSectorIndex() == previousSector) {
+
+                    previous = polar;
+                    break;
+                }
+            }
+
+            previousSectorNeighbor = previous;
+
+            // ------------------------------------------
+            // CACHE OUTER WALL ARCS
+            // ------------------------------------------
+
+            if (ringIndex == lastRing) {
+
+                // The outermost ring has no outer-ring neighbours.
+                // Its arc is drawn unless this cell is an endpoint.
+
+                outermostArc = buildArc(
+                        centerX,
+                        centerY,
+                        outerRadius * scale,
+                        startAngle,
+                        endAngle
+                );
+
+                outerArcs = Collections.emptyList();
+
+            } else {
+
+                outermostArc = null;
+
+                List<OuterArc> arcs = new ArrayList<>();
+
+                for (Cell neighbor : cell.getNeighbors().keySet()) {
+
+                    if (!(neighbor instanceof PolarCell outer)
+                            || outer.getRingIndex() != ringIndex + 1) {
+
+                        continue;
+                    }
+
+                    double overlapStart = Math.max(
+                            startAngle,
+                            outer.getStartAngle()
+                    );
+
+                    double overlapEnd = Math.min(
+                            endAngle,
+                            outer.getEndAngle()
+                    );
+
+                    if (overlapEnd - overlapStart <= 1.0e-10) {
+                        continue;
+                    }
+
+                    ArcGeometry arc = buildArc(
+                            centerX,
+                            centerY,
+                            outerRadius * scale,
+                            overlapStart,
+                            overlapEnd
+                    );
+
+                    arcs.add(new OuterArc(outer, arc));
+                }
+
+                outerArcs = List.copyOf(arcs);
+            }
+        }
+
+        /*
+         * Checks whether the cell's geometry still matches
+         * the geometry stored in this cache entry.
+         */
+
+        private boolean matches(PolarCell other) {
+
+            return cell == other
+                    && core == other.isCore()
+                    && Double.compare(innerRadius, other.getInnerRadius()) == 0
+                    && Double.compare(outerRadius, other.getOuterRadius()) == 0
+                    && Double.compare(startAngle, other.getStartAngle()) == 0
+                    && Double.compare(endAngle, other.getEndAngle()) == 0
+                    && ringIndex == other.getRingIndex()
+                    && sectorIndex == other.getSectorIndex()
+                    && sectorsInRing == other.getSectorsInRing();
+        }
+    }
+
+    private static final class OuterArc {
+
+        private final PolarCell neighbor;
+        private final ArcGeometry geometry;
+
+        private OuterArc(
+                PolarCell neighbor,
+                ArcGeometry geometry
+        ) {
+            this.neighbor = neighbor;
+            this.geometry = geometry;
+        }
+    }
+
+    private static final class ArcGeometry {
+
+        private final double[] x;
+        private final double[] y;
+
+        private final int pointCount;
+
+        private ArcGeometry(
+                double[] x,
+                double[] y
+        ) {
+            this.x = x;
+            this.y = y;
+            this.pointCount = x.length;
+        }
+    }
+
+    // --------------------------------------------------
+    // CACHE MANAGEMENT
+    // --------------------------------------------------
+
+    private boolean ensureGeometryCache(
+            MazeGrid grid,
+            double width,
+            double height
+    ) {
+
+        if (grid == null || !grid.isCircular()) {
+            return false;
+        }
+
+        double centerX = width / 2.0;
+        double centerY = height / 2.0;
+
+        double scale = Math.max(
+                1.0,
+                Math.min(width, height) / 2.0 - PADDING
+        );
+
+        boolean rebuild =
+                grid != cachedGrid
+                        || Double.compare(width, cachedWidth) != 0
+                        || Double.compare(height, cachedHeight) != 0;
+
+        // Check whether any cell geometry has changed.
+
+        if (!rebuild) {
+
+            for (PolarCell polar : cachedPolarCells) {
+
+                PolarRenderData cached = geometryCache.get(polar);
+
+                if (cached == null || !cached.matches(polar)) {
+                    rebuild = true;
+                    break;
+                }
+            }
+        }
+
+        if (!rebuild) {
+            return true;
+        }
+
+        // ----------------------------------------------
+        // REBUILD CACHE
+        // ----------------------------------------------
+
+        geometryCache.clear();
+
+        List<PolarCell> polarCells = new ArrayList<>();
+
+        int lastRing = grid.getPolarRingCount();
+
+        for (Cell cell : grid.getAllCells()) {
+
+            if (!(cell instanceof PolarCell polar)) {
+                continue;
+            }
+
+            PolarRenderData renderData = new PolarRenderData(
+                    polar,
+                    centerX,
+                    centerY,
+                    scale,
+                    lastRing
+            );
+
+            geometryCache.put(polar, renderData);
+            polarCells.add(polar);
+        }
+
+        cachedPolarCells = List.copyOf(polarCells);
+
+        cachedGrid = grid;
+        cachedWidth = width;
+        cachedHeight = height;
+        cachedScale = scale;
+
+        return true;
+    }
+
+    private static ArcGeometry buildArc(
+            double centerX,
+            double centerY,
+            double radius,
+            double startAngle,
+            double endAngle
+    ) {
+
+        int samples = Math.max(
+                2,
+                Math.min(
+                        64,
+                        (int) Math.ceil(
+                                Math.abs(endAngle - startAngle)
+                                        * radius / 4.0
+                        )
+                )
+        );
+
+        double[] xs = new double[samples + 1];
+        double[] ys = new double[samples + 1];
+
+        for (int i = 0; i <= samples; i++) {
+
+            double angle = startAngle
+                    + (endAngle - startAngle) * i / samples;
+
+            xs[i] = centerX + Math.cos(angle) * radius;
+            ys[i] = centerY + Math.sin(angle) * radius;
+        }
+
+        return new ArcGeometry(xs, ys);
+    }
+
+    // --------------------------------------------------
+    // RENDERER SETTINGS
+    // --------------------------------------------------
 
     @Override
     public void setDarkMode(boolean darkMode) {
@@ -36,7 +487,10 @@ public class CircularRenderer implements MazeRenderer {
 
     @Override
     public void setHighlightedCells(Collection<Cell> cells) {
-        highlightedCells = cells == null ? Collections.emptySet() : new HashSet<>(cells);
+
+        highlightedCells = cells == null
+                ? Collections.emptySet()
+                : new HashSet<>(cells);
     }
 
     @Override
@@ -52,6 +506,7 @@ public class CircularRenderer implements MazeRenderer {
 
     @Override
     public void setThemeConfig(MazeThemeConfig config) {
+
         if (config != null) {
             this.themeConfig = config;
         }
@@ -63,21 +518,33 @@ public class CircularRenderer implements MazeRenderer {
         playerScreenY = null;
     }
 
+    // --------------------------------------------------
+    // HIT TESTING
+    // --------------------------------------------------
+
     /**
      * Converts a mouse position into a polar maze cell.
      */
     @Override
-    public Cell findCellAt(double x, double y, double width, double height, MazeGrid grid) {
-        if (grid == null || !grid.isCircular()) {
+    public Cell findCellAt(
+            double x,
+            double y,
+            double width,
+            double height,
+            MazeGrid grid
+    ) {
+
+        if (!ensureGeometryCache(grid, width, height)) {
             return null;
         }
 
-        double cx = width / 2.0;
-        double cy = height / 2.0;
-        double scale = Math.max(1.0, Math.min(width, height) / 2.0 - PADDING);
-        double dx = x - cx;
-        double dy = y - cy;
-        double radius = Math.hypot(dx, dy) / scale;
+        double centerX = width / 2.0;
+        double centerY = height / 2.0;
+
+        double dx = x - centerX;
+        double dy = y - centerY;
+
+        double radius = Math.hypot(dx, dy) / cachedScale;
 
         if (radius > 1.0 + 1.0e-9) {
             return null;
@@ -85,29 +552,46 @@ public class CircularRenderer implements MazeRenderer {
 
         double angle = Math.atan2(dy, dx);
 
-        angle = START_ANGLE + positiveModulo(angle - START_ANGLE, TWO_PI);
+        angle = START_ANGLE
+                + positiveModulo(angle - START_ANGLE, TWO_PI);
 
-        for (Cell cell : grid.getAllCells()) {
-            if (!(cell instanceof PolarCell polar)) {
+        for (PolarCell polar : cachedPolarCells) {
+
+            if (radius < polar.getInnerRadius() - 1.0e-9
+                    || radius > polar.getOuterRadius() + 1.0e-9) {
+
                 continue;
             }
-            if (radius < polar.getInnerRadius() - 1.0e-9 || radius > polar.getOuterRadius() + 1.0e-9) {
-                continue;
-            }
+
             if (polar.isCore()) {
-                return cell;
+                return polar;
             }
-            if (angle >= polar.getStartAngle() - 1.0e-9 && angle <= polar.getEndAngle() + 1.0e-9) {
-                return cell;
+
+            if (angle >= polar.getStartAngle() - 1.0e-9
+                    && angle <= polar.getEndAngle() + 1.0e-9) {
+
+                return polar;
             }
         }
+
         return null;
     }
 
-    private static double positiveModulo(double value, double modulus) {
+    private static double positiveModulo(
+            double value,
+            double modulus
+    ) {
+
         double result = value % modulus;
-        return result < 0.0 ? result + modulus : result;
+
+        return result < 0.0
+                ? result + modulus
+                : result;
     }
+
+    // --------------------------------------------------
+    // MAIN RENDERING
+    // --------------------------------------------------
 
     @Override
     public void render(
@@ -153,55 +637,106 @@ public class CircularRenderer implements MazeRenderer {
         gc.setFill(background);
         gc.fillRect(0, 0, width, height);
 
-        if (grid == null || !grid.isCircular()) {
+        if (!ensureGeometryCache(grid, width, height)) {
             return;
         }
 
         double centerX = width / 2.0;
         double centerY = height / 2.0;
-        double scale = Math.max(1.0, Math.min(width, height) / 2.0 - PADDING);
+
+        double scale = cachedScale;
+
         int radius = Math.max(0, fogRadius);
 
-        Map<Cell, Integer> playerDistances = fogOfWarActive ? graphDistances(playerCell, radius) : Collections.emptyMap();
-        Set<Cell> solution = solvedPath == null ? Collections.emptySet() : new HashSet<>(solvedPath);
+        Map<Cell, Integer> playerDistances = fogOfWarActive
+                ? graphDistances(playerCell, radius)
+                : Collections.emptyMap();
 
-        // Draw cell backgrounds and interaction highlights.
-        for (Cell cell : grid.getAllCells()) {
-            if (!(cell instanceof PolarCell polar)) {
-                continue;
-            }
+        Set<Cell> solution = solvedPath == null
+                ? Collections.emptySet()
+                : new HashSet<>(solvedPath);
+
+        // ----------------------------------------------
+        // CELL BACKGROUNDS
+        // ----------------------------------------------
+
+        for (PolarCell polar : cachedPolarCells) {
+
+            Cell cell = polar;
 
             boolean discovered = !fogOfWarActive || cell.discovered;
+
             Color fill;
 
             if (!discovered) {
+
                 fill = fog;
+
             } else if (cell.isEntrance) {
+
                 fill = entrance;
+
             } else if (cell.isExit) {
+
                 fill = exit;
+
             } else if (cell == hoveredCell) {
+
                 fill = hoverFill;
+
             } else if (highlightedCells.contains(cell)) {
+
                 fill = reachableFill;
+
             } else if (solution.contains(cell)) {
+
                 fill = path;
+
             } else {
+
                 fill = floor;
             }
 
-            fillCell(gc, polar, centerX, centerY, scale, fill);
+            fillCell(
+                    gc,
+                    geometryCache.get(polar),
+                    fill
+            );
 
-            if (fogOfWarActive && discovered && playerDistances.getOrDefault(cell, Integer.MAX_VALUE) > radius && !cell.isEntrance && !cell.isExit) {
+            if (fogOfWarActive
+                    && discovered
+                    && playerDistances.getOrDefault(
+                    cell,
+                    Integer.MAX_VALUE
+            ) > radius
+                    && !cell.isEntrance
+                    && !cell.isExit) {
+
                 gc.setGlobalAlpha(0.78);
-                fillCell(gc, polar, centerX, centerY, scale, exploredDim);
+
+                fillCell(
+                        gc,
+                        geometryCache.get(polar),
+                        exploredDim
+                );
+
                 gc.setGlobalAlpha(1.0);
             }
         }
 
+        // ----------------------------------------------
+        // WALLS
+        // ----------------------------------------------
+
         gc.setStroke(wall);
 
-        double baseWallWidth = Math.max(1.2, Math.min(3.0, scale / (grid.getPolarRingCount() * 8.0)));
+        double baseWallWidth = Math.max(
+                1.2,
+                Math.min(
+                        3.0,
+                        scale / (grid.getPolarRingCount() * 8.0)
+                )
+        );
 
         MazeRenderSupport.configureWallStroke(
                 gc,
@@ -209,168 +744,287 @@ public class CircularRenderer implements MazeRenderer {
                 baseWallWidth * themeConfig.getWallWidthMultiplier()
         );
 
-        for (Cell cell : grid.getAllCells()) {
-            if (!(cell instanceof PolarCell polar)) {
-                continue;
-            }
+        for (PolarCell polar : cachedPolarCells) {
+
+            Cell cell = polar;
+
             if (fogOfWarActive && !cell.discovered) {
                 continue;
             }
+
+            PolarRenderData data = geometryCache.get(polar);
+
+            // ------------------------------------------
+            // RADIAL WALL
+            // ------------------------------------------
+
             if (polar.getRingIndex() > 0) {
-                drawAngularBoundary(gc, polar, centerX, centerY, scale);
+
+                boolean open = data.previousSectorNeighbor != null
+                        && Boolean.TRUE.equals(
+                        cell.getNeighbors().get(
+                                data.previousSectorNeighbor
+                        )
+                );
+
+                if (!open) {
+
+                    gc.strokeLine(
+                            data.radialX1,
+                            data.radialY1,
+                            data.radialX2,
+                            data.radialY2
+                    );
+                }
             }
 
-            drawOuterBoundary(gc, polar, grid, centerX, centerY, scale);
+            // ------------------------------------------
+            // OUTER WALL
+            // ------------------------------------------
+
+            if (polar.getRingIndex() == grid.getPolarRingCount()) {
+
+                if (!cell.isEntrance && !cell.isExit) {
+                    drawArc(gc, data.outermostArc);
+                }
+
+            } else {
+
+                for (OuterArc outerArc : data.outerArcs) {
+
+                    boolean open = Boolean.TRUE.equals(
+                            cell.getNeighbors().get(outerArc.neighbor)
+                    );
+
+                    if (!open) {
+                        drawArc(gc, outerArc.geometry);
+                    }
+                }
+            }
         }
 
-    // ENTRANCE / EXIT MARKERS
+        // ----------------------------------------------
+        // ENTRANCE / EXIT MARKERS
+        // ----------------------------------------------
 
-        double endpointDiameter = Math.max(6.0, Math.min(13.0, scale * 0.045));
-        for (Cell cell : grid.getAllCells()) {
-            if (!(cell instanceof PolarCell polar)) {
-                continue;
-            }
+        double endpointDiameter = Math.max(
+                6.0,
+                Math.min(13.0, scale * 0.045)
+        );
+
+        for (PolarCell polar : cachedPolarCells) {
+
+            Cell cell = polar;
+
             if (fogOfWarActive && !cell.discovered) {
                 continue;
             }
+
             if (cell.isEntrance) {
-                EndpointMarkerRenderer.draw(gc, polar.getScreenX(), polar.getScreenY(), endpointDiameter, entrance, "S");
+
+                EndpointMarkerRenderer.draw(
+                        gc,
+                        polar.getScreenX(),
+                        polar.getScreenY(),
+                        endpointDiameter,
+                        entrance,
+                        "S"
+                );
+
             } else if (cell.isExit) {
-                EndpointMarkerRenderer.draw(gc, polar.getScreenX(), polar.getScreenY(), endpointDiameter, exit, "E");
+
+                EndpointMarkerRenderer.draw(
+                        gc,
+                        polar.getScreenX(),
+                        polar.getScreenY(),
+                        endpointDiameter,
+                        exit,
+                        "E"
+                );
             }
         }
 
-        if (currentHead instanceof PolarCell headCell && (!fogOfWarActive || currentHead.discovered)) {
-            drawMarker(gc, headCell.getScreenX(), headCell.getScreenY(), scale, head, 0.72);
+        // ----------------------------------------------
+        // GENERATION HEAD
+        // ----------------------------------------------
+
+        if (currentHead instanceof PolarCell headCell
+                && (!fogOfWarActive || currentHead.discovered)) {
+
+            drawMarker(
+                    gc,
+                    headCell.getScreenX(),
+                    headCell.getScreenY(),
+                    scale,
+                    head,
+                    0.72
+            );
         }
+
+        // ----------------------------------------------
+        // PLAYER MARKER
+        // ----------------------------------------------
 
         if (playerCell instanceof PolarCell playerPolar) {
-            double markerX = playerScreenX == null ? playerPolar.getScreenX() : playerScreenX;
-            double markerY = playerScreenY == null ? playerPolar.getScreenY() : playerScreenY;
 
-            drawMarker(gc, markerX, markerY, scale, player, 1.0);
+            double markerX = playerScreenX == null
+                    ? playerPolar.getScreenX()
+                    : playerScreenX;
+
+            double markerY = playerScreenY == null
+                    ? playerPolar.getScreenY()
+                    : playerScreenY;
+
+            drawMarker(
+                    gc,
+                    markerX,
+                    markerY,
+                    scale,
+                    player,
+                    1.0
+            );
         }
+
         gc.setGlobalAlpha(1.0);
     }
-    private static Map<Cell, Integer> graphDistances(Cell start, int maxDistance) {
+
+    // --------------------------------------------------
+    // CELL FILLING
+    // --------------------------------------------------
+
+    private static void fillCell(
+            GraphicsContext gc,
+            PolarRenderData data,
+            Color color
+    ) {
+
+        gc.setFill(color);
+
+        if (data.core) {
+
+            gc.fillOval(
+                    data.coreX,
+                    data.coreY,
+                    data.coreDiameter,
+                    data.coreDiameter
+            );
+
+            return;
+        }
+
+        gc.fillPolygon(
+                data.fillX,
+                data.fillY,
+                data.fillPointCount
+        );
+    }
+
+    // --------------------------------------------------
+    // ARC DRAWING
+    // --------------------------------------------------
+
+    private static void drawArc(
+            GraphicsContext gc,
+            ArcGeometry arc
+    ) {
+
+        if (arc == null || arc.pointCount == 0) {
+            return;
+        }
+
+        gc.beginPath();
+
+        gc.moveTo(
+                arc.x[0],
+                arc.y[0]
+        );
+
+        for (int i = 1; i < arc.pointCount; i++) {
+
+            gc.lineTo(
+                    arc.x[i],
+                    arc.y[i]
+            );
+        }
+
+        gc.stroke();
+    }
+
+    // --------------------------------------------------
+    // FOG OF WAR DISTANCES
+    // --------------------------------------------------
+
+    private static Map<Cell, Integer> graphDistances(
+            Cell start,
+            int maxDistance
+    ) {
+
         Map<Cell, Integer> distances = new HashMap<>();
+
         if (start == null) {
             return distances;
         }
+
         Queue<Cell> queue = new ArrayDeque<>();
+
         queue.add(start);
         distances.put(start, 0);
+
         while (!queue.isEmpty()) {
+
             Cell current = queue.remove();
+
             int distance = distances.get(current);
+
             if (distance >= maxDistance) {
                 continue;
             }
+
             for (Cell neighbor : current.getAdjacentCells()) {
+
                 if (!distances.containsKey(neighbor)) {
-                    distances.put(neighbor, distance + 1);
+
+                    distances.put(
+                            neighbor,
+                            distance + 1
+                    );
+
                     queue.add(neighbor);
                 }
             }
         }
+
         return distances;
     }
 
-    private static void fillCell(GraphicsContext gc, PolarCell cell, double cx, double cy, double scale, Color color) {
-        gc.setFill(color);
-        if (cell.isCore()) {
-            double radius = cell.getOuterRadius() * scale;
-            gc.fillOval(cx - radius, cy - radius, radius * 2.0, radius * 2.0);
-            return;
-        }
+    // --------------------------------------------------
+    // MARKER DRAWING
+    // --------------------------------------------------
 
-        double start = cell.getStartAngle();
-        double end = cell.getEndAngle();
-        int samples = Math.max(3, Math.min(48, (int) Math.ceil((end - start) * cell.getOuterRadius() * scale / 5.0)));
-        int pointCount = (samples + 1) * 2;
-        double[] xs = new double[pointCount];
-        double[] ys = new double[pointCount];
-        int index = 0;
+    private static void drawMarker(
+            GraphicsContext gc,
+            double x,
+            double y,
+            double scale,
+            Color color,
+            double opacity
+    ) {
 
-        for (int i = 0; i <= samples; i++) {
-            double angle = start + (end - start) * i / samples;
-            xs[index] = cx + Math.cos(angle) * cell.getOuterRadius() * scale;
-            ys[index] = cy + Math.sin(angle) * cell.getOuterRadius() * scale;
-            index++;
-        }
+        double markerRadius = Math.max(
+                3.0,
+                Math.min(8.0, scale * 0.022)
+        );
 
-        for (int i = samples; i >= 0; i--) {
-            double angle = start + (end - start) * i / samples;
-            xs[index] = cx + Math.cos(angle) * cell.getInnerRadius() * scale;
-            ys[index] = cy + Math.sin(angle) * cell.getInnerRadius() * scale;
-            index++;
-        }
-        gc.fillPolygon(xs, ys, pointCount);
-    }
-
-    /** Draws the radial boundary shared with the previous sector. */
-    private static void drawAngularBoundary(GraphicsContext gc, PolarCell cell, double cx, double cy, double scale) {
-        int previousSector = (cell.getSectorIndex() - 1 + cell.getSectorsInRing()) % cell.getSectorsInRing();
-        boolean open = false;
-        for (Map.Entry<Cell, Boolean> edge : cell.getNeighbors().entrySet()) {
-            if (edge.getKey() instanceof PolarCell neighbor && neighbor.getRingIndex() == cell.getRingIndex() && neighbor.getSectorIndex() == previousSector) {
-                open = Boolean.TRUE.equals(edge.getValue());
-                break;
-            }
-        }
-        if (!open) {
-            double angle = cell.getStartAngle();
-            double inner = cell.getInnerRadius() * scale;
-            double outer = cell.getOuterRadius() * scale;
-            gc.strokeLine(cx + Math.cos(angle) * inner, cy + Math.sin(angle) * inner, cx + Math.cos(angle) * outer, cy + Math.sin(angle) * outer);
-        }
-    }
-
-    /** Draws closed outer arcs and leaves the two external openings visible. */
-    private static void drawOuterBoundary(GraphicsContext gc, PolarCell cell, MazeGrid grid, double cx, double cy, double scale) {
-        int ring = cell.getRingIndex();
-        int lastRing = grid.getPolarRingCount();
-        if (ring == lastRing) {
-            if (!cell.isEntrance && !cell.isExit) {
-                strokeArc(gc, cx, cy, cell.getOuterRadius() * scale, cell.getStartAngle(), cell.getEndAngle());
-            }
-            return;
-        }
-
-        for (Map.Entry<Cell, Boolean> edge : cell.getNeighbors().entrySet()) {
-            if (!(edge.getKey() instanceof PolarCell outer) || outer.getRingIndex() != ring + 1 || Boolean.TRUE.equals(edge.getValue())) {
-                continue;
-            }
-            double overlapStart = Math.max(cell.getStartAngle(), outer.getStartAngle());
-            double overlapEnd = Math.min(cell.getEndAngle(), outer.getEndAngle());
-            if (overlapEnd - overlapStart > 1.0e-10) {
-                strokeArc(gc, cx, cy, cell.getOuterRadius() * scale, overlapStart, overlapEnd
-                );
-            }
-        }
-    }
-
-    private static void strokeArc(GraphicsContext gc, double cx, double cy, double radius, double startAngle, double endAngle) {
-        int samples = Math.max(2, Math.min(64, (int) Math.ceil(Math.abs(endAngle - startAngle) * radius / 4.0)));
-        gc.beginPath();
-        for (int i = 0; i <= samples; i++) {
-            double angle = startAngle + (endAngle - startAngle) * i / samples;
-            double x = cx + Math.cos(angle) * radius;
-            double y = cy + Math.sin(angle) * radius;
-            if (i == 0) {
-                gc.moveTo(x, y);
-            } else {
-                gc.lineTo(x, y);
-            }
-        }
-        gc.stroke();
-    }
-
-    private static void drawMarker(GraphicsContext gc, double x, double y, double scale, Color color, double opacity) {
-        double markerRadius = Math.max(3.0, Math.min(8.0, scale * 0.022));
         gc.setGlobalAlpha(opacity);
         gc.setFill(color);
-        gc.fillOval(x - markerRadius, y - markerRadius, markerRadius * 2.0, markerRadius * 2.0);
+
+        gc.fillOval(
+                x - markerRadius,
+                y - markerRadius,
+                markerRadius * 2.0,
+                markerRadius * 2.0
+        );
+
         gc.setGlobalAlpha(1.0);
     }
 }

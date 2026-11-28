@@ -1,4 +1,3 @@
-
 package com.greytimes.mazinstuff.view;
 
 import javafx.geometry.Insets;
@@ -19,22 +18,16 @@ import java.net.URI;
 import java.net.URL;
 
 public final class AboutDialog {
-
-    private static final String REPOSITORY_URL =
-            "https://github.com/GreyTimes/MazinStuff";
-
+    private static final String REPOSITORY_URL = "https://github.com/GreyTimes/MazinStuff";
     private static final String FALLBACK_VERSION = "2.0.0";
 
-    private AboutDialog() {
-    }
+    private AboutDialog() { }
 
     public static void display(Stage owner, boolean darkMode) {
-
         Stage dialog = new Stage();
 
         dialog.initOwner(owner);
         dialog.initModality(Modality.WINDOW_MODAL);
-
         dialog.setTitle("About MazinStuff");
         dialog.setResizable(false);
 
@@ -62,8 +55,7 @@ public final class AboutDialog {
         VBox logoContainer = new VBox(8);
         logoContainer.setAlignment(Pos.CENTER);
 
-        URL logoResource =
-                AboutDialog.class.getResource("/MazinLogo.jpg");
+        URL logoResource = AboutDialog.class.getResource("/MazinLogo.jpg");
 
         if (logoResource != null) {
 
@@ -96,9 +88,7 @@ public final class AboutDialog {
             logoContainer.getChildren().add(fallbackLogo);
         }
 
-        Label subtitle = new Label(
-                "Maze Generator & Solver"
-        );
+        Label subtitle = new Label("Maze Generator & Solver");
 
         subtitle.setStyle(
                 "-fx-font-size: 15px;"
@@ -111,9 +101,7 @@ public final class AboutDialog {
 
         String version = getApplicationVersion();
 
-        Label versionLabel = new Label(
-                "Version " + version
-        );
+        Label versionLabel = new Label("Version " + version);
 
         versionLabel.setStyle(
                 "-fx-background-color: " + card + ";"
@@ -143,7 +131,6 @@ public final class AboutDialog {
         // FEATURES CARD
 
         VBox featureCard = new VBox(10);
-
         featureCard.setPadding(new Insets(15));
         featureCard.setMaxWidth(420);
 
@@ -153,7 +140,6 @@ public final class AboutDialog {
         );
 
         Label featuresTitle = new Label("Application Features");
-
         featuresTitle.setStyle(
                 "-fx-font-size: 15px;"
                         + "-fx-font-weight: bold;"
@@ -185,17 +171,12 @@ public final class AboutDialog {
                         + "-fx-text-fill: " + secondaryText + ";"
         );
 
-        featureCard.getChildren().addAll(
-                featuresTitle,
-                features
-        );
+        featureCard.getChildren().addAll(featuresTitle, features);
 
         // APPLICATION INFORMATION
 
         VBox information = new VBox(5);
-
         information.setAlignment(Pos.CENTER);
-
         Label developer = new Label("Developed by GreyTimes");
 
         developer.setStyle(
@@ -204,35 +185,25 @@ public final class AboutDialog {
                         + "-fx-text-fill: " + primaryText + ";"
         );
 
-        Label technologies = new Label(
-                "Built with Java 21, JavaFX 21 and Gradle"
-        );
+        Label technologies = new Label("Built with Java 21, JavaFX 21 and Gradle");
 
         technologies.setStyle(
                 "-fx-font-size: 11px;"
                         + "-fx-text-fill: " + secondaryText + ";"
         );
 
-        Label copyright = new Label(
-                "© 2026 GreyTimes"
-        );
+        Label copyright = new Label("© 2026 GreyTimes");
 
         copyright.setStyle(
                 "-fx-font-size: 10px;"
                         + "-fx-text-fill: " + secondaryText + ";"
         );
 
-        information.getChildren().addAll(
-                developer,
-                technologies,
-                copyright
-        );
+        information.getChildren().addAll(developer, technologies, copyright);
 
         // GITHUB LINK
 
-        Hyperlink repositoryLink = new Hyperlink(
-                "Visit GitHub Repository"
-        );
+        Hyperlink repositoryLink = new Hyperlink("Visit GitHub Repository");
 
         repositoryLink.setStyle(
                 "-fx-text-fill: " + accent + ";"
@@ -242,30 +213,17 @@ public final class AboutDialog {
         repositoryLink.setOnAction(event -> {
 
             try {
-
                 if (!Desktop.isDesktopSupported()) {
-                    throw new UnsupportedOperationException(
-                            "Desktop browsing is not supported."
-                    );
+                    throw new UnsupportedOperationException("Desktop browsing is not supported.");
                 }
 
-                Desktop.getDesktop().browse(
-                        URI.create(REPOSITORY_URL)
-                );
-
+                Desktop.getDesktop().browse(URI.create(REPOSITORY_URL));
             } catch (Exception ex) {
-
-                Alert alert = new Alert(
-                        Alert.AlertType.ERROR
-                );
-
+                Alert alert = new Alert(Alert.AlertType.ERROR);
                 alert.initOwner(dialog);
-
                 alert.setTitle("Unable to Open Repository");
                 alert.setHeaderText("Could not open GitHub.");
-
                 alert.setContentText(ex.getMessage());
-
                 alert.showAndWait();
             }
         });
@@ -273,10 +231,8 @@ public final class AboutDialog {
         // CLOSE BUTTON
 
         Button closeButton = new Button("Close");
-
         closeButton.setDefaultButton(true);
         closeButton.setMinWidth(110);
-
         closeButton.setStyle(
                 "-fx-background-color: " + accent + ";"
                         + "-fx-text-fill: white;"
@@ -306,9 +262,7 @@ public final class AboutDialog {
     }
 
     private static String getApplicationVersion() {
-
         Package appPackage = AboutDialog.class.getPackage();
-
         String version = appPackage.getImplementationVersion();
 
         if (version == null || version.isBlank()) {

@@ -1,4 +1,3 @@
-
 package com.greytimes.mazinstuff.app;
 
 import com.greytimes.mazinstuff.controller.MazeFileManager;
@@ -311,8 +310,7 @@ public class MazeGeneratorApp extends javafx.application.Application {
 
         // RESPONSIVE CANVAS AUTO-SCALING
 
-        javafx.animation.PauseTransition resizeDebouncer =
-                new javafx.animation.PauseTransition(javafx.util.Duration.millis(100));
+        javafx.animation.PauseTransition resizeDebouncer = new javafx.animation.PauseTransition(javafx.util.Duration.millis(100));
 
         resizeDebouncer.setOnFinished(event -> {
             double availableWidth = Math.max(300, scene.getWidth() - 340);

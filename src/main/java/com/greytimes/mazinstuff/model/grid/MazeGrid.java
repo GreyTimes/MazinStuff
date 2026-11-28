@@ -26,7 +26,7 @@ public class MazeGrid {
     public final int cols;
     public final int rows;
     public Cell[][] cells;
-    private final List<Cell> allCells = new ArrayList<>();
+    private final ArrayList<Cell> allCells = new ArrayList<>();
     private TopologyType topology;
     private int polarRingCount;
     private Cell entranceCell;
@@ -116,31 +116,49 @@ public class MazeGrid {
     // RECTANGULAR GRID
 
     private void buildRectangularGrid() {
+
         resetNonRectangularStorage();
+
+        int expectedCellCount = Math.multiplyExact(cols, rows);
+
+        allCells.ensureCapacity(expectedCellCount);
+
         cells = new Cell[cols][rows];
+
+        // CREATE CELLS
+
         for (int x = 0; x < cols; x++) {
+
             for (int y = 0; y < rows; y++) {
+
                 Cell cell = new Cell(x, y);
+
                 cell.screenX = x + 0.5;
                 cell.screenY = y + 0.5;
+
                 cells[x][y] = cell;
+
                 allCells.add(cell);
             }
         }
 
+        // CREATE UNIQUE BIDIRECTIONAL CONNECTIONS
+
         for (int x = 0; x < cols; x++) {
+
             for (int y = 0; y < rows; y++) {
+
                 Cell current = cells[x][y];
-                if (x > 0) {
-                    connectCells(current, cells[x - 1][y]);
-                }
-                if (x < cols - 1) {
+
+                // RIGHT
+
+                if (x + 1 < cols) {
                     connectCells(current, cells[x + 1][y]);
                 }
-                if (y > 0) {
-                    connectCells(current, cells[x][y - 1]);
-                }
-                if (y < rows - 1) {
+
+                // BOTTOM
+
+                if (y + 1 < rows) {
                     connectCells(current, cells[x][y + 1]);
                 }
             }
@@ -150,22 +168,84 @@ public class MazeGrid {
     // CIRCULAR / POLAR GRID
 
     private void initializeCircularGrid() {
+
         resetNonRectangularStorage();
+
         polarRingCount = rows;
+
         double radialStep = 1.0 / (polarRingCount + 1.0);
         double angleStart = -Math.PI / 2.0;
-        PolarCell core = new PolarCell(0, 0, 1, 0.0, radialStep, angleStart, angleStart + TWO_PI);
-        allCells.add(core);
-        List<List<PolarCell>> rings = new ArrayList<>();
-        rings.add(Collections.singletonList(core));
+
+        // ----------------------------------------------
+        // CALCULATE RING SIZES
+        // ----------------------------------------------
+
+        int[] sectorCounts = new int[polarRingCount + 1];
+
+        int totalCellCount = 1;
+
         for (int ring = 1; ring <= polarRingCount; ring++) {
-            int sectorCount = Math.max(6, (int) Math.round(cols * (ring / (double) polarRingCount)));
-            List<PolarCell> ringCells = new ArrayList<>(sectorCount);
+
+            int sectorCount = Math.max(
+                    6,
+                    (int) Math.round(
+                            cols * (ring / (double) polarRingCount)
+                    )
+            );
+
+            sectorCounts[ring] = sectorCount;
+
+            totalCellCount = Math.addExact(
+                    totalCellCount,
+                    sectorCount
+            );
+        }
+
+        allCells.ensureCapacity(totalCellCount);
+
+        // ----------------------------------------------
+        // CREATE CENTRAL CELL
+        // ----------------------------------------------
+
+        PolarCell core = new PolarCell(
+                0,
+                0,
+                1,
+                0.0,
+                radialStep,
+                angleStart,
+                angleStart + TWO_PI
+        );
+
+        allCells.add(core);
+
+        List<List<PolarCell>> rings =
+                new ArrayList<>(polarRingCount + 1);
+
+        rings.add(Collections.singletonList(core));
+
+        // ----------------------------------------------
+        // CREATE POLAR RINGS
+        // ----------------------------------------------
+
+        for (int ring = 1; ring <= polarRingCount; ring++) {
+
+            int sectorCount = sectorCounts[ring];
+
+            List<PolarCell> ringCells =
+                    new ArrayList<>(sectorCount);
+
             double innerRadius = ring * radialStep;
             double outerRadius = (ring + 1.0) * radialStep;
+
             for (int sector = 0; sector < sectorCount; sector++) {
-                double start = angleStart + TWO_PI * sector / sectorCount;
-                double end = angleStart + TWO_PI * (sector + 1.0) / sectorCount;
+
+                double start = angleStart
+                        + TWO_PI * sector / sectorCount;
+
+                double end = angleStart
+                        + TWO_PI * (sector + 1.0) / sectorCount;
+
                 PolarCell cell = new PolarCell(
                         ring,
                         sector,
@@ -175,35 +255,102 @@ public class MazeGrid {
                         start,
                         end
                 );
+
                 ringCells.add(cell);
                 allCells.add(cell);
             }
+
             rings.add(ringCells);
         }
 
+        // ----------------------------------------------
+        // CONNECT CELLS WITHIN EACH RING
+        // ----------------------------------------------
+
         for (int ring = 1; ring < rings.size(); ring++) {
+
             List<PolarCell> ringCells = rings.get(ring);
+
             for (int sector = 0; sector < ringCells.size(); sector++) {
-                connectCells(ringCells.get(sector), ringCells.get((sector + 1) % ringCells.size()));
+
+                PolarCell current = ringCells.get(sector);
+
+                PolarCell next = ringCells.get(
+                        (sector + 1) % ringCells.size()
+                );
+
+                connectCells(current, next);
             }
         }
+
+        // ----------------------------------------------
+        // CONNECT CORE TO FIRST RING
+        // ----------------------------------------------
+
         for (PolarCell firstRingCell : rings.get(1)) {
+
             connectCells(core, firstRingCell);
         }
 
+        // ----------------------------------------------
+        // CONNECT ADJACENT RINGS
+        // USING A TWO-POINTER SWEEP
+        // ----------------------------------------------
+
+        final double epsilon = 1.0e-10;
+
         for (int ring = 1; ring < polarRingCount; ring++) {
+
             List<PolarCell> innerRing = rings.get(ring);
             List<PolarCell> outerRing = rings.get(ring + 1);
-            for (PolarCell inner : innerRing) {
-                for (PolarCell outer : outerRing) {
-                    double overlapStart = Math.max(inner.getStartAngle(), outer.getStartAngle());
-                    double overlapEnd = Math.min(inner.getEndAngle(), outer.getEndAngle());
-                    if (overlapEnd - overlapStart > 1.0e-10) {
-                        connectCells(inner, outer);
-                    }
+
+            int innerIndex = 0;
+            int outerIndex = 0;
+
+            while (innerIndex < innerRing.size()
+                    && outerIndex < outerRing.size()) {
+
+                PolarCell inner = innerRing.get(innerIndex);
+                PolarCell outer = outerRing.get(outerIndex);
+
+                double overlapStart = Math.max(
+                        inner.getStartAngle(),
+                        outer.getStartAngle()
+                );
+
+                double overlapEnd = Math.min(
+                        inner.getEndAngle(),
+                        outer.getEndAngle()
+                );
+
+                if (overlapEnd - overlapStart > epsilon) {
+
+                    connectCells(inner, outer);
+                }
+
+                double innerEnd = inner.getEndAngle();
+                double outerEnd = outer.getEndAngle();
+
+                if (innerEnd < outerEnd - epsilon) {
+
+                    innerIndex++;
+
+                } else if (outerEnd < innerEnd - epsilon) {
+
+                    outerIndex++;
+
+                } else {
+
+                    innerIndex++;
+                    outerIndex++;
                 }
             }
         }
+
+        // ----------------------------------------------
+        // INITIAL GEOMETRY
+        // ----------------------------------------------
+
         layoutCircularGrid(2.0, 2.0, 0.0);
     }
 
@@ -353,6 +500,9 @@ public class MazeGrid {
     private void initializeTriangularGrid() {
         resetNonRectangularStorage();
         int size = cols;
+        allCells.ensureCapacity(
+                Math.multiplyExact(size, size)
+        );
         for (int j = 0; j < size; j++) {
             for (int i = 0; i < size - j; i++) {
                 double[] a = triangularPoint(i, j, size);
@@ -992,21 +1142,39 @@ public class MazeGrid {
      * Breadth-first search through OPEN passages only.
      */
     private Map<Cell, Integer> shortestPassageDistances(Cell start) {
+
         Map<Cell, Integer> distances = new LinkedHashMap<>();
+
         ArrayDeque<Cell> queue = new ArrayDeque<>();
+
         distances.put(start, 0);
         queue.add(start);
 
         while (!queue.isEmpty()) {
+
             Cell current = queue.remove();
+
             int nextDistance = distances.get(current) + 1;
-            for (Cell neighbor : current.getOpenNeighbors()) {
-                if (!distances.containsKey(neighbor)) {
-                    distances.put(neighbor, nextDistance);
-                    queue.add(neighbor);
+
+            for (Map.Entry<Cell, Boolean> edge
+                    : current.getNeighbors().entrySet()) {
+
+                if (!Boolean.TRUE.equals(edge.getValue())) {
+                    continue;
                 }
+
+                Cell neighbor = edge.getKey();
+
+                if (neighbor == null || distances.containsKey(neighbor)) {
+                    continue;
+                }
+
+                distances.put(neighbor, nextDistance);
+
+                queue.add(neighbor);
             }
         }
+
         return distances;
     }
 
@@ -1070,23 +1238,69 @@ public class MazeGrid {
 
     // COMPLEXITY / LOOP CARVING
 
-    public void applyComplexityFactor(double complexityFactor, Random random) {
-        double clamped = Math.max(0.0, Math.min(1.0, complexityFactor));
+    public void applyComplexityFactor(
+            double complexityFactor,
+            Random random
+    ) {
+
+        double clamped = Math.max(
+                0.0,
+                Math.min(1.0, complexityFactor)
+        );
+
         double removalChance = 1.0 - clamped;
-        Random rng = random != null ? random : new Random();
+
+        Random rng = random != null
+                ? random
+                : new Random();
+
         for (Cell cell : allCells) {
-            if (cell.getOpenDegree() != 1 || rng.nextDouble() >= removalChance) {
+
+            if (cell.getOpenDegree() != 1
+                    || rng.nextDouble() >= removalChance) {
+
                 continue;
             }
-            List<Cell> closedNeighbors = new ArrayList<>();
-            for (Map.Entry<Cell, Boolean> entry : cell.getNeighbors().entrySet()) {
-                if (!entry.getValue()) {
-                    closedNeighbors.add(entry.getKey());
+
+            // ------------------------------------------
+            // SELECT RANDOM CLOSED NEIGHBOUR
+            // ------------------------------------------
+
+            Cell selectedNeighbor = null;
+
+            int closedNeighborCount = 0;
+
+            for (Map.Entry<Cell, Boolean> entry
+                    : cell.getNeighbors().entrySet()) {
+
+                if (Boolean.TRUE.equals(entry.getValue())) {
+                    continue;
+                }
+
+                closedNeighborCount++;
+
+                /*
+                 * Reservoir sampling:
+                 * Every closed neighbour has an equal
+                 * probability of being selected.
+                 */
+
+                if (rng.nextInt(closedNeighborCount) == 0) {
+
+                    selectedNeighbor = entry.getKey();
                 }
             }
 
-            if (!closedNeighbors.isEmpty()) {
-                removeWalls(cell, closedNeighbors.get(rng.nextInt(closedNeighbors.size())));
+            // ------------------------------------------
+            // REMOVE SELECTED WALL
+            // ------------------------------------------
+
+            if (selectedNeighbor != null) {
+
+                removeWalls(
+                        cell,
+                        selectedNeighbor
+                );
             }
         }
     }

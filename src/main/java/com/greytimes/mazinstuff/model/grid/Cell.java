@@ -1,4 +1,3 @@
-
 package com.greytimes.mazinstuff.model.grid;
 
 import java.util.ArrayList;
@@ -29,7 +28,7 @@ public class Cell {
     public boolean isExit = false;
 
     // Neighbor -> passage state.
-    private final Map<Cell, Boolean> neighbors = new LinkedHashMap<>();
+    private final Map<Cell, Boolean> neighbors = new LinkedHashMap<>(8);
     public Cell(int x, int y) {
         this.x = x;
         this.y = y;
@@ -61,12 +60,16 @@ public class Cell {
 
     /** Returns only cells connected by an open passage. */
     public List<Cell> getOpenNeighbors() {
-        List<Cell> result = new ArrayList<>();
+
+        List<Cell> result = new ArrayList<>(neighbors.size());
+
         for (Map.Entry<Cell, Boolean> entry : neighbors.entrySet()) {
+
             if (Boolean.TRUE.equals(entry.getValue())) {
                 result.add(entry.getKey());
             }
         }
+
         return result;
     }
 

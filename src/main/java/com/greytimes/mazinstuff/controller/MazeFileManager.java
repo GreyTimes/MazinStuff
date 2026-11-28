@@ -23,7 +23,10 @@ import com.greytimes.mazinstuff.view.HexagonalRenderer;
 import com.greytimes.mazinstuff.view.MazeCanvas;
 import com.greytimes.mazinstuff.view.RectangularRenderer;
 import com.greytimes.mazinstuff.view.TriangularRenderer;
+import com.greytimes.mazinstuff.model.topology.PolygonCell;
 
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import javax.imageio.ImageIO;
 
 import java.io.File;
@@ -54,9 +57,7 @@ public final class MazeFileManager {
     private static final double CANVAS_SIZE = 600.0;
     private static final double GEOMETRY_PADDING = 22.0;
 
-    // --------------------------------------------------
     // DEPENDENCIES
-    // --------------------------------------------------
 
     public record Dependencies(
             Stage owner,
@@ -76,9 +77,7 @@ public final class MazeFileManager {
 
     private final Dependencies dependencies;
 
-    // --------------------------------------------------
     // CONSTRUCTOR
-    // --------------------------------------------------
 
     public MazeFileManager(Dependencies dependencies) {
         this.dependencies = java.util.Objects.requireNonNull(
@@ -89,10 +88,7 @@ public final class MazeFileManager {
         initializeActions();
     }
 
-
-    // --------------------------------------------------
     // REGISTER BUTTON ACTIONS
-    // --------------------------------------------------
 
     private void initializeActions() {
         dependencies.exportButton().setOnAction(event -> exportMazeImage());
@@ -100,9 +96,7 @@ public final class MazeFileManager {
         dependencies.loadMazeButton().setOnAction(event -> loadLabyrinthFile());
     }
 
-    // ==================================================
     // IMAGE EXPORT
-    // ==================================================
 
     private void exportMazeImage() {
         MazeCanvas mazeCanvas = dependencies.mazeCanvas();
@@ -121,9 +115,8 @@ public final class MazeFileManager {
         }
 
         try {
-            // --------------------------------------------------
+            
             // CHOOSE IMAGE FORMAT
-            // --------------------------------------------------
 
             ChoiceDialog<String> formatDialog = new ChoiceDialog<>("PNG", "PNG", "JPG");
             formatDialog.setTitle("Export Image Format");
@@ -137,29 +130,21 @@ public final class MazeFileManager {
 
             String format = result.get();
 
-            // --------------------------------------------------
             // FILE CHOOSER
-            // --------------------------------------------------
 
             FileChooser fileChooser = new FileChooser();
             fileChooser.setTitle("Save Maze Image (" + format + ")");
 
             if ("JPG".equalsIgnoreCase(format)) {
                 fileChooser.getExtensionFilters().add(
-                        new FileChooser.ExtensionFilter(
-                                "JPG Image (*.jpg)",
-                                "*.jpg"
-                        )
+                        new FileChooser.ExtensionFilter("JPG Image (*.jpg)", "*.jpg")
                 );
 
                 fileChooser.setInitialFileName("maze.jpg");
 
             } else {
                 fileChooser.getExtensionFilters().add(
-                        new FileChooser.ExtensionFilter(
-                                "PNG Image (*.png)",
-                                "*.png"
-                        )
+                        new FileChooser.ExtensionFilter("PNG Image (*.png)", "*.png")
                 );
 
                 fileChooser.setInitialFileName("maze.png");
@@ -171,47 +156,21 @@ public final class MazeFileManager {
                 return;
             }
 
-            // --------------------------------------------------
             // SNAPSHOT CANVAS
-            // --------------------------------------------------
 
-            int width = Math.max(
-                    1,
-                    (int) mazeCanvas.getWidth()
-            );
-
-            int height = Math.max(
-                    1,
-                    (int) mazeCanvas.getHeight()
-            );
-
-            WritableImage image = new WritableImage(
-                    width,
-                    height
-            );
-
+            int width = Math.max(1, (int) mazeCanvas.getWidth());
+            int height = Math.max(1, (int) mazeCanvas.getHeight());
+            WritableImage image = new WritableImage(width, height);
             mazeCanvas.snapshot(null, image);
-
-            java.awt.image.BufferedImage bImage =
-                    SwingFXUtils.fromFXImage(
-                            image,
-                            null
-                    );
+            java.awt.image.BufferedImage bImage = SwingFXUtils.fromFXImage(image, null);
 
             if (bImage == null) {
-
-                throw new IOException(
-                        "Failed to create image snapshot from canvas."
-                );
+                throw new IOException("Failed to create image snapshot from canvas.");
             }
 
-
-            // --------------------------------------------------
             // JPG EXPORT WITH SOLID BACKGROUND
-            // --------------------------------------------------
 
             if ("JPG".equalsIgnoreCase(format)) {
-
                 java.awt.image.BufferedImage solidImage =
                         new java.awt.image.BufferedImage(
                                 width,
@@ -219,64 +178,27 @@ public final class MazeFileManager {
                                 java.awt.image.BufferedImage.TYPE_INT_RGB
                         );
 
-                java.awt.Graphics2D g2d =
-                        solidImage.createGraphics();
-
-                g2d.setColor(
-                        dependencies.themeToggle().isSelected()
-                                ? java.awt.Color.BLACK
-                                : java.awt.Color.WHITE
-                );
-
-                g2d.fillRect(
-                        0,
-                        0,
-                        width,
-                        height
-                );
-
-                g2d.drawImage(
-                        bImage,
-                        0,
-                        0,
-                        null
-                );
-
+                java.awt.Graphics2D g2d = solidImage.createGraphics();
+                g2d.setColor(dependencies.themeToggle().isSelected() ? java.awt.Color.BLACK : java.awt.Color.WHITE);
+                g2d.fillRect(0, 0, width, height);
+                g2d.drawImage(bImage, 0, 0, null);
                 g2d.dispose();
-
-                boolean written = ImageIO.write(
-                        solidImage,
-                        "jpg",
-                        file
-                );
+                boolean written = ImageIO.write(solidImage, "jpg", file);
 
                 if (!written) {
-
-                    throw new IOException(
-                            "No appropriate JPG writer found."
-                    );
+                    throw new IOException("No appropriate JPG writer found.");
                 }
 
             } else {
 
-                // --------------------------------------------------
                 // PNG EXPORT
-                // --------------------------------------------------
 
-                boolean written = ImageIO.write(
-                        bImage,
-                        "png",
-                        file
-                );
+                boolean written = ImageIO.write(bImage, "png", file);
 
                 if (!written) {
-
-                    throw new IOException(
-                            "No appropriate PNG writer found."
-                    );
+                    throw new IOException("No appropriate PNG writer found.");
                 }
             }
-
 
             // SUCCESS
 
@@ -287,62 +209,31 @@ public final class MazeFileManager {
             ).show();
 
         } catch (Exception ex) {
-
-            Alert alert = new Alert(
-                    Alert.AlertType.ERROR
-            );
-
-            alert.setTitle(
-                    "Export Error"
-            );
-
-            alert.setHeaderText(
-                    "Failed to export maze image."
-            );
-
-            alert.setContentText(
-                    "Check disk space or write permissions: " +
-                            ex.getMessage()
-            );
-
+            Alert alert = new Alert(Alert.AlertType.ERROR);
+            alert.setTitle("Export Error");
+            alert.setHeaderText("Failed to export maze image.");
+            alert.setContentText("Check disk space or write permissions: " + ex.getMessage());
             alert.showAndWait();
         }
     }
 
-
-    // ==================================================
     // SAVE LABYRINTH
-    // ==================================================
 
     private void saveLabyrinthFile() {
-
-        MazeGrid grid =
-                dependencies.gridSupplier().get();
-
+        MazeGrid grid = dependencies.gridSupplier().get();
 
         // VALIDATE GRID
 
         if (grid == null) {
-
-            new Alert(
-                    Alert.AlertType.WARNING,
-                    "No maze generated to save.",
-                    ButtonType.OK
-            ).show();
+            new Alert(Alert.AlertType.WARNING, "No maze generated to save.", ButtonType.OK).show();
 
             return;
         }
 
-
-        // --------------------------------------------------
         // FILE CHOOSER
-        // --------------------------------------------------
 
         FileChooser fileChooser = new FileChooser();
-
-        fileChooser.setTitle(
-                "Save Labyrinth File"
-        );
+        fileChooser.setTitle("Save Labyrinth File");
 
         fileChooser.getExtensionFilters().add(
                 new FileChooser.ExtensionFilter(
@@ -351,135 +242,109 @@ public final class MazeFileManager {
                 )
         );
 
-        fileChooser.setInitialFileName(
-                "labyrinth.maze"
-        );
-
-        File file = fileChooser.showSaveDialog(
-                dependencies.owner()
-        );
+        fileChooser.setInitialFileName("labyrinth.maze");
+        File file = fileChooser.showSaveDialog(dependencies.owner());
 
         if (file == null) {
             return;
         }
 
-
         try {
-
-            // --------------------------------------------------
             // JSON STRUCTURE
-            // --------------------------------------------------
 
             com.google.gson.Gson gson =
                     new com.google.gson.GsonBuilder()
                             .setPrettyPrinting()
                             .create();
 
-            Map<String, Object> data =
-                    new HashMap<>();
+            Map<String, Object> data = new HashMap<>();
+            data.put("cols", grid.cols);
+            data.put("rows", grid.rows);
+            data.put("topology", grid.getTopology().name());
+            data.put("polarRingCount", grid.getPolarRingCount());
 
-            data.put(
-                    "cols",
-                    grid.cols
-            );
-
-            data.put(
-                    "rows",
-                    grid.rows
-            );
-
-            data.put(
-                    "topology",
-                    grid.getTopology().name()
-            );
-
-            data.put(
-                    "polarRingCount",
-                    grid.getPolarRingCount()
-            );
-
-
-            // --------------------------------------------------
             // SERIALIZE CELLS
-            // --------------------------------------------------
 
-            List<Map<String, Object>> cellList =
-                    new ArrayList<>();
+            data.put("formatVersion", 2);
+            List<Cell> allCells = grid.getAllCells();
 
-            for (Cell cell : grid.getAllCells()) {
+            // Stable IDs are necessary because triangular cells can share
+            // the same x/y coordinates.
 
-                Map<String, Object> cData =
-                        new HashMap<>();
+            Map<Cell, Integer> cellIds = new IdentityHashMap<>();
 
+            for (int i = 0; i < allCells.size(); i++) {
+                cellIds.put(allCells.get(i), i);
+            }
+
+            List<Map<String, Object>> cellList = new ArrayList<>();
+
+            for (int cellIndex = 0; cellIndex < allCells.size(); cellIndex++) {
+                Cell cell = allCells.get(cellIndex);
+                Map<String, Object> cData = new HashMap<>();
+
+                cData.put("id", cellIndex);
                 cData.put("x", cell.x);
-
                 cData.put("y", cell.y);
+                cData.put("screenX", cell.getScreenX());
+                cData.put("screenY", cell.getScreenY());
+                cData.put("discovered", cell.discovered);
+                cData.put("isEntrance", cell.isEntrance);
+                cData.put("isExit", cell.isExit);
 
-                cData.put(
-                        "screenX",
-                        cell.getScreenX()
-                );
+                // SAVE NEIGHBOURS USING STABLE CELL IDS
 
-                cData.put(
-                        "screenY",
-                        cell.getScreenY()
-                );
+                Map<String, Boolean> neighborsById = new LinkedHashMap<>();
 
-                cData.put(
-                        "discovered",
-                        cell.discovered
-                );
+                // Keep the old coordinate representation as well,
+                // allowing older versions to read compatible files.
 
-                cData.put(
-                        "isEntrance",
-                        cell.isEntrance
-                );
+                Map<String, Boolean> legacyNeighbors = new HashMap<>();
 
-                cData.put(
-                        "isExit",
-                        cell.isExit
-                );
+                for (Map.Entry<Cell, Boolean> entry : cell.getNeighbors().entrySet()) {
+                    Cell neighbor = entry.getKey();
+                    Integer neighborId = cellIds.get(neighbor);
 
+                    if (neighborId != null) {
+                        neighborsById.put(
+                                String.valueOf(neighborId),
+                                Boolean.TRUE.equals(entry.getValue())
+                        );
+                    }
 
-                // SERIALIZE NEIGHBOURS
-
-                Map<String, Boolean> neighbors =
-                        new HashMap<>();
-
-                for (Map.Entry<Cell, Boolean> entry :
-                        cell.getNeighbors().entrySet()) {
-
-                    neighbors.put(
-                            entry.getKey().x + "," +
-                                    entry.getKey().y,
-                            entry.getValue()
+                    legacyNeighbors.put(
+                            neighbor.x + "," + neighbor.y,
+                            Boolean.TRUE.equals(entry.getValue())
                     );
                 }
 
-                cData.put(
-                        "neighbors",
-                        neighbors
-                );
+                cData.put("neighborsById", neighborsById);
+                cData.put("neighbors", legacyNeighbors);
+
+                // SAVE RECTANGULAR WALLS INCLUDING EXTERIOR OPENINGS
+
+                if (grid.getTopology() == TopologyType.RECTANGULAR) {
+                    List<Boolean> savedWalls = new ArrayList<>(4);
+                    for (boolean wall : cell.walls) {
+                        savedWalls.add(wall);
+                    }
+                    cData.put("walls", savedWalls);
+                }
+
+                // SAVE POLYGON ENTRANCE / EXIT OPENING
+
+                if (cell instanceof PolygonCell polygon) {
+                    cData.put("openingEdgeIndex", polygon.getOpeningEdgeIndex());
+                }
 
                 cellList.add(cData);
             }
 
-            data.put(
-                    "cells",
-                    cellList
-            );
-
-
-            // --------------------------------------------------
+            data.put("cells", cellList);
+            
             // WRITE FILE
-            // --------------------------------------------------
 
-            java.nio.file.Files.writeString(
-                    file.toPath(),
-                    gson.toJson(data),
-                    StandardCharsets.UTF_8
-            );
-
+            java.nio.file.Files.writeString(file.toPath(), gson.toJson(data), StandardCharsets.UTF_8);
 
             new Alert(
                     Alert.AlertType.INFORMATION,
@@ -499,59 +364,29 @@ public final class MazeFileManager {
             alert.show();
         }
     }
-
-
-    // ==================================================
+    
     // LOAD LABYRINTH
-    // ==================================================
 
     private void loadLabyrinthFile() {
-
-        // --------------------------------------------------
         // FILE CHOOSER
-        // --------------------------------------------------
 
         FileChooser fileChooser = new FileChooser();
+        fileChooser.setTitle("Load Labyrinth File");
 
-        fileChooser.setTitle(
-                "Load Labyrinth File"
-        );
+        fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Labyrinth Files (*.maze)", "*.maze"));
 
-        fileChooser.getExtensionFilters().add(
-                new FileChooser.ExtensionFilter(
-                        "Labyrinth Files (*.maze)",
-                        "*.maze"
-                )
-        );
-
-        File file = fileChooser.showOpenDialog(
-                dependencies.owner()
-        );
+        File file = fileChooser.showOpenDialog(dependencies.owner());
 
         if (file == null) {
             return;
         }
 
-
         try {
-
-            // --------------------------------------------------
             // READ JSON
-            // --------------------------------------------------
 
-            String json = java.nio.file.Files.readString(
-                    file.toPath(),
-                    StandardCharsets.UTF_8
-            );
-
-            com.google.gson.Gson gson =
-                    new com.google.gson.Gson();
-
-            Map<?, ?> data = gson.fromJson(
-                    json,
-                    Map.class
-            );
-
+            String json = java.nio.file.Files.readString(file.toPath(), StandardCharsets.UTF_8);
+            com.google.gson.Gson gson = new com.google.gson.Gson();
+            Map<?, ?> data = gson.fromJson(json, Map.class);
 
             // VALIDATE FILE STRUCTURE
 
@@ -560,280 +395,200 @@ public final class MazeFileManager {
                     || !data.containsKey("rows")
                     || !data.containsKey("topology")) {
 
-                throw new IllegalArgumentException(
-                        "Invalid or corrupt .maze file structure."
-                );
+                throw new IllegalArgumentException("Invalid or corrupt .maze file structure.");
             }
 
-
-            // --------------------------------------------------
+            int formatVersion = data.get("formatVersion") instanceof Number version ? version.intValue() : 1;
+            
             // READ DIMENSIONS AND TOPOLOGY
-            // --------------------------------------------------
 
-            int cols = (
-                    (Number) data.get("cols")
-            ).intValue();
+            int cols = ((Number) data.get("cols")).intValue();
+            int rows = ((Number) data.get("rows")).intValue();
+            TopologyType topology = TopologyType.valueOf((String) data.get("topology"));
 
-            int rows = (
-                    (Number) data.get("rows")
-            ).intValue();
-
-            TopologyType topology = TopologyType.valueOf(
-                    (String) data.get("topology")
-            );
-
-
-            // --------------------------------------------------
             // UPDATE TOPOLOGY SELECTION
-            // --------------------------------------------------
 
             dependencies.shapeCombo().setValue(topology);
-
-
-            // --------------------------------------------------
+            
             // SELECT RENDERER
-            // --------------------------------------------------
 
             switch (topology) {
-
-                case RECTANGULAR ->
-
-                        dependencies.mazeCanvas().setRenderer(
-                                new RectangularRenderer()
-                        );
-
-                case CIRCULAR ->
-
-                        dependencies.mazeCanvas().setRenderer(
-                                new CircularRenderer()
-                        );
-
-                case HEXAGONAL ->
-
-                        dependencies.mazeCanvas().setRenderer(
-                                new HexagonalRenderer()
-                        );
-
-                case TRIANGULAR ->
-
-                        dependencies.mazeCanvas().setRenderer(
-                                new TriangularRenderer()
-                        );
+                case RECTANGULAR -> dependencies.mazeCanvas().setRenderer(new RectangularRenderer());
+                case CIRCULAR -> dependencies.mazeCanvas().setRenderer(new CircularRenderer());
+                case HEXAGONAL -> dependencies.mazeCanvas().setRenderer(new HexagonalRenderer());
+                case TRIANGULAR -> dependencies.mazeCanvas().setRenderer(new TriangularRenderer());
             }
 
-
-            // --------------------------------------------------
             // CREATE CORRECT GRID
-            // --------------------------------------------------
 
             MazeGrid loadedGrid = switch (topology) {
-
-                case HEXAGONAL, TRIANGULAR ->
-                        new MazeGrid(
-                                cols,
-                                cols,
-                                topology
-                        );
-
-                case RECTANGULAR, CIRCULAR ->
-                        new MazeGrid(
-                                cols,
-                                rows,
-                                topology
-                        );
+                case HEXAGONAL, TRIANGULAR -> new MazeGrid(cols, cols, topology);
+                case RECTANGULAR, CIRCULAR -> new MazeGrid(cols, rows, topology);
             };
-
-
-
-            // --------------------------------------------------
+            
             // APPLY GEOMETRY
-            // --------------------------------------------------
 
             MazeCanvas canvas = dependencies.mazeCanvas();
-
             switch (topology) {
-
                 case RECTANGULAR -> {
-
-                    double cellSize =
-                            CANVAS_SIZE / Math.max(cols, rows);
-
+                    double cellSize = CANVAS_SIZE / Math.max(cols, rows);
                     // Preserve the rectangular aspect ratio.
-                    canvas.resizeCanvas(
-                            cols * cellSize,
-                            rows * cellSize
-                    );
+                    canvas.resizeCanvas(cols * cellSize, rows * cellSize);
                 }
-
                 case CIRCULAR -> {
-
                     // Reset canvas to a square workspace.
-                    canvas.resizeCanvas(
-                            CANVAS_SIZE,
-                            CANVAS_SIZE
-                    );
-
-                    loadedGrid.layoutCircularGrid(
-                            canvas.getWidth(),
-                            canvas.getHeight(),
-                            GEOMETRY_PADDING
-                    );
+                    canvas.resizeCanvas(CANVAS_SIZE, CANVAS_SIZE);
+                    loadedGrid.layoutCircularGrid(canvas.getWidth(), canvas.getHeight(), GEOMETRY_PADDING);
                 }
 
                 case HEXAGONAL -> {
-
                     // Reset canvas to a square workspace.
-                    canvas.resizeCanvas(
-                            CANVAS_SIZE,
-                            CANVAS_SIZE
-                    );
-
-                    loadedGrid.layoutHexagonalGrid(
-                            canvas.getWidth(),
-                            canvas.getHeight(),
-                            GEOMETRY_PADDING
-                    );
+                    canvas.resizeCanvas(CANVAS_SIZE, CANVAS_SIZE);
+                    loadedGrid.layoutHexagonalGrid(canvas.getWidth(), canvas.getHeight(), GEOMETRY_PADDING);
                 }
-
                 case TRIANGULAR -> {
-
                     // Reset canvas to a square workspace.
-                    canvas.resizeCanvas(
-                            CANVAS_SIZE,
-                            CANVAS_SIZE
-                    );
-
-                    loadedGrid.layoutTriangularGrid(
-                            canvas.getWidth(),
-                            canvas.getHeight(),
-                            GEOMETRY_PADDING
-                    );
+                    canvas.resizeCanvas(CANVAS_SIZE, CANVAS_SIZE);
+                    loadedGrid.layoutTriangularGrid(canvas.getWidth(), canvas.getHeight(), GEOMETRY_PADDING);
                 }
             }
 
-
-
-            // --------------------------------------------------
             // RESTORE CELLS AND NEIGHBOURS
-            // --------------------------------------------------
 
-            List<?> cellList =
-                    (List<?>) data.get("cells");
+            List<?> cellList = (List<?>) data.get("cells");
 
-            if (cellList != null) {
+            if (cellList == null || cellList.isEmpty()) {
+                throw new IllegalArgumentException("The .maze file contains no cells.");
+            }
 
-                Map<String, Cell> cellMap =
-                        new HashMap<>();
+            List<Cell> loadedCells = loadedGrid.getAllCells();
 
-                for (Cell cell : loadedGrid.getAllCells()) {
+            if (cellList.size() != loadedCells.size()) {
+                throw new IllegalArgumentException("Saved cell count does not match the generated grid.");
+            }
 
-                    cellMap.put(
-                            cell.x + "," + cell.y,
-                            cell
-                    );
+            for (int recordIndex = 0; recordIndex < cellList.size(); recordIndex++) {
+
+                if (!(cellList.get(recordIndex) instanceof Map<?, ?> cData)) {
+                    throw new IllegalArgumentException("Invalid cell data at index " + recordIndex);
                 }
 
+                // Version 2 uses explicit IDs.
+                // Older files use the original cell ordering.
+                int cellId = cData.get("id") instanceof Number id ? id.intValue() : recordIndex;
 
-                for (Object rawCData : cellList) {
+                if (cellId < 0 || cellId >= loadedCells.size()) {
+                    throw new IllegalArgumentException("Invalid cell ID: " + cellId);
+                }
 
-                    Map<?, ?> cData =
-                            (Map<?, ?>) rawCData;
+                Cell cell = loadedCells.get(cellId);
 
-                    int cx = (
-                            (Number) cData.get("x")
-                    ).intValue();
+                // RESTORE CELL STATE
 
-                    int cy = (
-                            (Number) cData.get("y")
-                    ).intValue();
+                cell.discovered = Boolean.TRUE.equals(cData.get("discovered"));
+                cell.isEntrance = Boolean.TRUE.equals(cData.get("isEntrance"));
+                cell.isExit = Boolean.TRUE.equals(cData.get("isExit"));
 
-                    Cell cell = cellMap.get(
-                            cx + "," + cy
-                    );
+                // RESTORE CONNECTIONS USING STABLE IDS
 
-                    if (cell != null) {
+                Map<?, ?> savedNeighborsById = cData.get("neighborsById") instanceof Map<?, ?> neighbors ? neighbors : null;
 
-                        cell.discovered =
-                                (Boolean) cData.get("discovered");
+                if (savedNeighborsById != null) {
+                    for (Map.Entry<?, ?> entry : savedNeighborsById.entrySet()) {
+                        if (!Boolean.TRUE.equals(entry.getValue())) {
+                            continue;
+                        }
 
-                        cell.isEntrance =
-                                (Boolean) cData.get("isEntrance");
+                        int neighborId = Integer.parseInt(String.valueOf(entry.getKey()));
 
-                        cell.isExit =
-                                (Boolean) cData.get("isExit");
+                        if (neighborId < 0 || neighborId >= loadedCells.size()) {
+                            throw new IllegalArgumentException("Invalid neighbor ID: " + neighborId);
+                        }
 
+                        Cell neighbor = loadedCells.get(neighborId);
 
-                        // RESTORE NEIGHBOURS
+                        // Updates both graph connections and rectangular wall flags.
+                        loadedGrid.removeWalls(cell, neighbor);
+                    }
+                } else {
+                    // FALLBACK FOR OLDER COORDINATE-BASED FILES
 
-                        Map<?, ?> savedNeighbors =
-                                (Map<?, ?>) cData.get("neighbors");
+                    Map<?, ?> savedNeighbors = cData.get("neighbors") instanceof Map<?, ?> neighbors ? neighbors : null;
 
-                        if (savedNeighbors != null) {
+                    if (savedNeighbors != null) {
+                        for (Map.Entry<?, ?> entry : savedNeighbors.entrySet()) {
+                            if (!Boolean.TRUE.equals(entry.getValue())) {
+                                continue;
+                            }
 
-                            for (Map.Entry<?, ?> entry :
-                                    savedNeighbors.entrySet()) {
+                            String coordinateKey = String.valueOf(entry.getKey());
+                            Cell neighbor = resolveLegacyNeighbor(cell, coordinateKey, loadedCells);
 
-                                String targetKey =
-                                        (String) entry.getKey();
-
-                                boolean isOpen =
-                                        (Boolean) entry.getValue();
-
-                                Cell neighbor = cellMap.get(
-                                        targetKey
-                                );
-
-                                if (neighbor != null && isOpen) {
-
-                                    cell.getNeighbors().put(
-                                            neighbor,
-                                            true
-                                    );
-                                }
+                            if (neighbor != null) {
+                                loadedGrid.removeWalls(cell, neighbor);
+                            } else {
+                                System.err.println("Could not safely resolve legacy neighbor: " + coordinateKey);
                             }
                         }
                     }
                 }
+
+                // RESTORE EXACT RECTANGULAR WALL STATES
+                // This also restores entrance/exit openings on the outer border.
+
+                if (cData.get("walls") instanceof List<?> savedWalls && cell.walls != null) {
+
+                    int wallCount = Math.min(cell.walls.length, savedWalls.size());
+
+                    for (int i = 0; i < wallCount; i++) {
+                        Object wallValue = savedWalls.get(i);
+                        if (wallValue instanceof Boolean wall) {
+                            cell.walls[i] = wall;
+                        }
+                    }
+                }
+
+                // RESTORE POLYGON ENTRANCE / EXIT OPENING
+
+                if (cell instanceof PolygonCell polygon && cData.get("openingEdgeIndex") instanceof Number edgeIndex) {
+                    polygon.setOpeningEdgeIndex(edgeIndex.intValue());
+                }
             }
 
+            // RESTORE LEGACY EXTERIOR OPENINGS
+            // Old files did not store rectangular wall arrays or polygon
+            // opening-edge indices.
+            // Reconstruct those openings from the saved entrance and exit cells.
 
-            // --------------------------------------------------
+            if (formatVersion < 2) {
+                Cell entrance = loadedGrid.getEntranceCell();
+                Cell exit = loadedGrid.getExitCell();
+                if (entrance != null && exit != null && entrance != exit) {
+                    loadedGrid.createCustomOpenings(entrance, exit);
+                }
+            }
+
             // UPDATE APPLICATION GRID
-            // --------------------------------------------------
 
-            dependencies.gridConsumer().accept(
-                    loadedGrid
-            );
+            dependencies.gridConsumer().accept(loadedGrid);
+            
+            // UPDATE CANVAS (BATCHED)
 
-
-            // --------------------------------------------------
-            // UPDATE CANVAS
-            // --------------------------------------------------
-
-            canvas.setGrid(loadedGrid);
-
-            canvas.setSolvedPath(null);
-
-            canvas.setCurrentHead(null);
-
-            canvas.setPlayerCell(null);
-
-            canvas.clearPlayerScreenPosition();
-
-            canvas.setFogOfWarActive(
-                    dependencies.fogOfWarActive().getAsBoolean(),
-                    dependencies.fogRadius().getAsInt()
-            );
-
-            canvas.draw();
-
-
-            // --------------------------------------------------
+            canvas.batchUpdate(() -> {
+                canvas.setGrid(loadedGrid);
+                canvas.setSolvedPath(null);
+                canvas.setCurrentHead(null);
+                canvas.setPlayerCell(null);
+                canvas.clearPlayerScreenPosition();
+                canvas.setFogOfWarActive(
+                        dependencies.fogOfWarActive().getAsBoolean(),
+                        dependencies.fogRadius().getAsInt()
+                );
+            });
+            
             // UPDATE STATISTICS
-            // --------------------------------------------------
 
             dependencies.updateStatistics().accept(-1);
-
 
             // SUCCESS
 
@@ -844,23 +599,11 @@ public final class MazeFileManager {
             ).show();
 
         } catch (Exception ex) {
-
-            // --------------------------------------------------
             // FALLBACK STATE
-            // --------------------------------------------------
 
-            Alert alert = new Alert(
-                    Alert.AlertType.ERROR
-            );
-
-            alert.setTitle(
-                    "Load Error"
-            );
-
-            alert.setHeaderText(
-                    "Failed to load labyrinth file."
-            );
-
+            Alert alert = new Alert(Alert.AlertType.ERROR);
+            alert.setTitle("Load Error");
+            alert.setHeaderText("Failed to load labyrinth file.");
             alert.setContentText(
                     "The file is corrupt or incompatible: " +
                             ex.getMessage() +
@@ -868,17 +611,63 @@ public final class MazeFileManager {
             );
 
             alert.showAndWait();
-
-
-            // --------------------------------------------------
+            
             // FALLBACK DEFAULT GENERATION
-            // --------------------------------------------------
 
-            dependencies.shapeCombo().setValue(
-                    TopologyType.RECTANGULAR
-            );
-
+            dependencies.shapeCombo().setValue(TopologyType.RECTANGULAR);
             dependencies.fallbackGeneration().run();
         }
     }
+
+    /**
+     * Resolves neighbour references from older coordinate-based maze files.
+     * Uses the actual preconstructed maze adjacency to disambiguate cells
+     * that share coordinates, such as triangular cells.
+     * Returns null if the reference is ambiguous or invalid.
+     */
+    private static Cell resolveLegacyNeighbor(Cell source, String coordinateKey, List<Cell> allCells) {
+        if (source == null || coordinateKey == null || allCells == null) {
+            return null;
+        }
+
+        String[] coordinates = coordinateKey.split(",", 2);
+
+        if (coordinates.length != 2) {
+            return null;
+        }
+
+        try {
+            int x = Integer.parseInt(coordinates[0].trim());
+            int y = Integer.parseInt(coordinates[1].trim());
+
+            Cell match = null;
+
+            for (Cell candidate : allCells) {
+                if (candidate == source || candidate.x != x || candidate.y != y) {
+                    continue;
+                }
+
+                // Only consider cells that are actual topological neighbours.
+
+                if (!source.getNeighbors().containsKey(candidate)) {
+                    continue;
+                }
+
+                // More than one possible match means the legacy
+                // coordinate reference cannot be resolved safely.
+
+                if (match != null) {
+                    return null;
+                }
+
+                match = candidate;
+            }
+
+            return match;
+
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
 }

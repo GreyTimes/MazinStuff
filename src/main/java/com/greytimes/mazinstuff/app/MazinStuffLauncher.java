@@ -1,4 +1,3 @@
-
 package com.greytimes.mazinstuff.app;
 
 import javafx.application.Application;

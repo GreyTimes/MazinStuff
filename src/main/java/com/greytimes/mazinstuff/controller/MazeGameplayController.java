@@ -32,7 +32,6 @@ import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 
 public final class MazeGameplayController {
-
     private static final double PLAYER_MOVE_MILLIS = 160.0;
 
     // DEPENDENCIES
@@ -210,7 +209,6 @@ public final class MazeGameplayController {
             boolean legal = hovered != null && player.getCurrentCell().isPassageOpenTo(hovered);
             canvas.setHoveredCell(legal ? hovered : null);
         });
-
 
         // MOUSE EXIT
 
@@ -612,18 +610,12 @@ public final class MazeGameplayController {
 
         animatedX.addListener(
                 (obs, oldValue, newValue) ->
-                        canvas.setPlayerScreenPosition(
-                                newValue.doubleValue(),
-                                animatedY.get()
-                        )
+                        canvas.setPlayerScreenPosition(newValue.doubleValue(), animatedY.get())
         );
 
         animatedY.addListener(
                 (obs, oldValue, newValue) ->
-                        canvas.setPlayerScreenPosition(
-                                animatedX.get(),
-                                newValue.doubleValue()
-                        )
+                        canvas.setPlayerScreenPosition(animatedX.get(), newValue.doubleValue())
         );
 
         movementTimeline = new Timeline(
