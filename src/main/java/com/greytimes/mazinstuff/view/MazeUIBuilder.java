@@ -6,6 +6,7 @@ import javafx.geometry.Pos;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
+import javafx.stage.Stage;
 
 import com.greytimes.mazinstuff.model.configuration.EntranceExitMode;
 import com.greytimes.mazinstuff.model.topology.TopologyType;
@@ -70,13 +71,11 @@ public final class MazeUIBuilder {
 
     private final StackPane workspaceContainer;
 
+    public MazeUIBuilder(MazeCanvas canvas, long seed, boolean darkMode) {
+        this(canvas, seed, darkMode, null);
+    }
 
-    public MazeUIBuilder(
-            MazeCanvas mazeCanvas,
-            long initialSeed,
-            boolean initialDarkMode
-    ) {
-
+    public MazeUIBuilder(MazeCanvas mazeCanvas, long initialSeed, boolean initialDarkMode, Stage owner) {
         Objects.requireNonNull(
                 mazeCanvas,
                 "Maze canvas cannot be null."
@@ -1007,54 +1006,6 @@ public final class MazeUIBuilder {
                 fileTab
         );
 
-
-        // --------------------------------------------------
-        // MAIN MENU BAR
-        // --------------------------------------------------
-
-        Menu fileMenu = new Menu("File");
-
-        fileMenu.getItems().addAll(
-                createMenuItem("Load Labyrinth...", loadMazeButton),
-                createMenuItem("Save Labyrinth", saveMazeButton),
-                createMenuItem("Export Image...", exportButton)
-        );
-
-        Menu mazeMenu = new Menu("Maze");
-
-        mazeMenu.getItems().addAll(
-                createMenuItem("Generate Labyrinth", generateButton),
-                createMenuItem("Toggle Solution", showSolutionToggle)
-        );
-
-        Menu viewMenu = new Menu("View");
-
-        viewMenu.getItems().add(
-                createMenuItem("Toggle Theme", themeToggle)
-        );
-
-        Menu toolsMenu = new Menu("Tools");
-
-        toolsMenu.getItems().addAll(
-                createMenuItem("Performance Dashboard...", benchmarkButton),
-                createMenuItem("Customize Colors & Themes...", themeCustomizerButton)
-        );
-
-        Menu helpMenu = new Menu("Help");
-
-        helpMenu.getItems().add(
-                createMenuItem("About MazinStuff", aboutButton)
-        );
-
-        MenuBar menuBar = new MenuBar(
-                fileMenu,
-                mazeMenu,
-                viewMenu,
-                toolsMenu,
-                helpMenu
-        );
-
-
         // --------------------------------------------------
         // MAIN TOOLBAR
         // --------------------------------------------------
@@ -1068,17 +1019,6 @@ public final class MazeUIBuilder {
         );
 
         mainToolbar.setId("main-toolbar");
-
-
-        // --------------------------------------------------
-        // TOP APPLICATION AREA
-        // --------------------------------------------------
-
-        VBox topArea = new VBox(
-                menuBar,
-                mainToolbar
-        );
-
 
         // --------------------------------------------------
         // LEFT TOOL AND SETTINGS SIDEBAR
@@ -1151,6 +1091,36 @@ public final class MazeUIBuilder {
 
         statusBar.setId("status-bar");
 
+        // MAIN MENU BAR
+
+        MenuBar menuBar = MazeMenuBarBuilder.create(
+                new MazeMenuBarBuilder.Context(
+                        owner,
+                        generateButton,
+                        loadMazeButton,
+                        saveMazeButton,
+                        exportButton,
+                        benchmarkButton,
+                        themeCustomizerButton,
+                        dailyChallengeButton,
+                        copyShareCodeButton,
+                        aboutButton,
+                        shapeCombo,
+                        algorithmCombo,
+                        solverCombo,
+                        widthSlider,
+                        entranceExitModeCombo,
+                        showSolutionToggle,
+                        playModeToggle,
+                        controlsContainer,
+                        mainToolbar,
+                        statusBar,
+                        controlTabs,
+                        genSolveTab
+                )
+        );
+
+        VBox topArea = new VBox(menuBar, mainToolbar);
 
         // --------------------------------------------------
         // MAIN APPLICATION SHELL

@@ -103,7 +103,8 @@ public class MazeGeneratorApp extends javafx.application.Application {
         MazeUIBuilder uiBuilder = new MazeUIBuilder(
                 mazeCanvas,
                 initialDocument.getSeed(),
-                themeConfig.isDarkMode()
+                themeConfig.isDarkMode(),
+                primaryStage
         );
 
         MazeUIBuilder.Controls controls =
