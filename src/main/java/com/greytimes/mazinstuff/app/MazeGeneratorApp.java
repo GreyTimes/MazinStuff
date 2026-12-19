@@ -1,4 +1,3 @@
-
 package com.greytimes.mazinstuff.app;
 
 import com.greytimes.mazinstuff.controller.MazeFileManager;
@@ -80,6 +79,9 @@ public class MazeGeneratorApp extends javafx.application.Application {
                 "Customizable JavaFX Maze Generator & Solver"
         );
 
+        primaryStage.setMinWidth(900);
+        primaryStage.setMinHeight(600);
+
         // INITIALIZE WORKSPACE
 
         MazeDocument initialDocument =
@@ -108,6 +110,9 @@ public class MazeGeneratorApp extends javafx.application.Application {
                 uiBuilder.getControls();
 
         Scene scene = uiBuilder.getScene();
+
+        javafx.scene.layout.StackPane workspaceContainer =
+                uiBuilder.getWorkspaceContainer();
 
         // CONNECT UI CONTROLS TO APPLICATION
 
@@ -452,7 +457,9 @@ public class MazeGeneratorApp extends javafx.application.Application {
             }
         });
 
+        // --------------------------------------------------
         // RESPONSIVE CANVAS AUTO-SCALING
+        // --------------------------------------------------
 
         javafx.animation.PauseTransition resizeDebouncer =
                 new javafx.animation.PauseTransition(
@@ -461,93 +468,109 @@ public class MazeGeneratorApp extends javafx.application.Application {
 
         resizeDebouncer.setOnFinished(event -> {
 
+            // Measure the actual center workspace instead of relying
+            // on fixed offsets for the old right-side controls panel.
+
             double availableWidth = Math.max(
-                    300,
-                    scene.getWidth() - 340
+                    100,
+                    workspaceContainer.getWidth() - 30
             );
 
             double availableHeight = Math.max(
-                    300,
-                    scene.getHeight() - 40
+                    100,
+                    workspaceContainer.getHeight() - 30
             );
 
-            if (mazeCanvas != null) {
+            if (mazeCanvas == null) {
+                return;
+            }
 
-                double renderWidth = availableWidth;
+            double renderWidth = availableWidth;
+            double renderHeight = availableHeight;
 
-                double renderHeight = availableHeight;
+            MazeGrid grid = getActiveGrid();
 
-                MazeGrid grid = getActiveGrid();
+            // RECTANGULAR MAZE: Preserve its aspect ratio.
 
-                if (grid != null
-                        && grid.getTopology() == TopologyType.RECTANGULAR
-                        && widthSlider != null
-                        && heightSlider != null) {
+            if (grid != null
+                    && grid.getTopology() == TopologyType.RECTANGULAR
+                    && widthSlider != null
+                    && heightSlider != null) {
 
-                    double cols = widthSlider.getValue();
+                double cols = widthSlider.getValue();
+                double rows = heightSlider.getValue();
+                double gridAspect = cols / Math.max(1.0, rows);
 
-                    double rows = heightSlider.getValue();
+                if (availableWidth / availableHeight > gridAspect) {
 
-                    double gridAspect = cols / rows;
-
-                    if (availableWidth / availableHeight > gridAspect) {
-
-                        renderWidth = availableHeight * gridAspect;
-
-                    } else {
-
-                        renderHeight = availableWidth / gridAspect;
-                    }
+                    renderWidth = availableHeight * gridAspect;
 
                 } else {
 
-                    double size = Math.min(
-                            availableWidth,
-                            availableHeight
-                    );
-
-                    renderWidth = size;
-
-                    renderHeight = size;
+                    renderHeight = availableWidth / gridAspect;
                 }
 
-                mazeCanvas.resizeCanvas(
-                        renderWidth,
-                        renderHeight
+            } else {
+
+                // GEOMETRIC MAZES: Keep a square workspace.
+
+                double size = Math.min(
+                        availableWidth,
+                        availableHeight
                 );
 
-                if (grid != null) {
+                renderWidth = size;
+                renderHeight = size;
+            }
 
-                    if (grid.isCircular()) {
+            // RESIZE CANVAS
 
-                        grid.layoutCircularGrid(
-                                renderWidth,
-                                renderHeight,
-                                0.0
-                        );
+            mazeCanvas.resizeCanvas(
+                    renderWidth,
+                    renderHeight
+            );
 
-                    } else if (grid.isPolygonal()) {
+            // UPDATE GRID GEOMETRY
 
-                        grid.layoutPolygonGrid(
-                                renderWidth,
-                                renderHeight,
-                                0.0
-                        );
-                    }
+            if (grid != null) {
 
-                    mazeCanvas.draw();
+                if (grid.isCircular()) {
+
+                    grid.layoutCircularGrid(
+                            renderWidth,
+                            renderHeight,
+                            0.0
+                    );
+
+                } else if (grid.isPolygonal()) {
+
+                    grid.layoutPolygonGrid(
+                            renderWidth,
+                            renderHeight,
+                            0.0
+                    );
                 }
+
+                mazeCanvas.draw();
             }
         });
 
-        scene.widthProperty().addListener(
-                (obs, oldVal, newVal) ->
+        // Listen to the actual workspace, not the entire scene.
+
+        workspaceContainer.widthProperty().addListener(
+                (obs, oldValue, newValue) ->
                         resizeDebouncer.playFromStart()
         );
 
-        scene.heightProperty().addListener(
-                (obs, oldVal, newVal) ->
+        workspaceContainer.heightProperty().addListener(
+                (obs, oldValue, newValue) ->
                         resizeDebouncer.playFromStart()
+        );
+
+        // Perform the initial sizing after the window is displayed.
+
+        primaryStage.setOnShown(
+                event -> resizeDebouncer.playFromStart()
         );
 
         // THEME ACTION
@@ -712,7 +735,7 @@ public class MazeGeneratorApp extends javafx.application.Application {
     }
 
     /**
-     * Clears the solution both from the document and the canvas.
+     * Clears the solution both from the document and its canvas view.
      */
     private void clearSolution() {
 

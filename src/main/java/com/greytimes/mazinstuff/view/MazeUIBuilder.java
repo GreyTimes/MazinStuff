@@ -68,6 +68,8 @@ public final class MazeUIBuilder {
 
     private final Controls controls;
 
+    private final StackPane workspaceContainer;
+
 
     public MazeUIBuilder(
             MazeCanvas mazeCanvas,
@@ -917,8 +919,6 @@ public final class MazeUIBuilder {
                 speedHeaderBox,
                 speedSlider,
 
-                solutionBox,
-
                 new Separator(),
 
                 new HBox(5, seedHeader, seedInfo),
@@ -954,7 +954,6 @@ public final class MazeUIBuilder {
 
         VBox gameContent = new VBox(
                 8,
-                playBox,
                 fogBox,
                 fogRadiusHeaderBox,
                 fogRadiusSlider
@@ -1010,60 +1009,161 @@ public final class MazeUIBuilder {
 
 
         // --------------------------------------------------
-        // PINNED GLOBAL TOOLBAR
+        // MAIN MENU BAR
         // --------------------------------------------------
 
-        VBox pinnedGlobalBar = new VBox(
-                8,
+        Menu fileMenu = new Menu("File");
+
+        fileMenu.getItems().addAll(
+                createMenuItem("Load Labyrinth...", loadMazeButton),
+                createMenuItem("Save Labyrinth", saveMazeButton),
+                createMenuItem("Export Image...", exportButton)
+        );
+
+        Menu mazeMenu = new Menu("Maze");
+
+        mazeMenu.getItems().addAll(
+                createMenuItem("Generate Labyrinth", generateButton),
+                createMenuItem("Toggle Solution", showSolutionToggle)
+        );
+
+        Menu viewMenu = new Menu("View");
+
+        viewMenu.getItems().add(
+                createMenuItem("Toggle Theme", themeToggle)
+        );
+
+        Menu toolsMenu = new Menu("Tools");
+
+        toolsMenu.getItems().addAll(
+                createMenuItem("Performance Dashboard...", benchmarkButton),
+                createMenuItem("Customize Colors & Themes...", themeCustomizerButton)
+        );
+
+        Menu helpMenu = new Menu("Help");
+
+        helpMenu.getItems().add(
+                createMenuItem("About MazinStuff", aboutButton)
+        );
+
+        MenuBar menuBar = new MenuBar(
+                fileMenu,
+                mazeMenu,
+                viewMenu,
+                toolsMenu,
+                helpMenu
+        );
+
+
+        // --------------------------------------------------
+        // MAIN TOOLBAR
+        // --------------------------------------------------
+
+        ToolBar mainToolbar = new ToolBar(
                 generateBox,
-                playBox
+                new Separator(),
+                playBox,
+                new Separator(),
+                solutionBox
         );
 
-        pinnedGlobalBar.setPadding(
-                new Insets(10)
+        mainToolbar.setId("main-toolbar");
+
+
+        // --------------------------------------------------
+        // TOP APPLICATION AREA
+        // --------------------------------------------------
+
+        VBox topArea = new VBox(
+                menuBar,
+                mainToolbar
         );
 
 
         // --------------------------------------------------
-        // CONTROLS LAYOUT CONTAINER
+        // LEFT TOOL AND SETTINGS SIDEBAR
         // --------------------------------------------------
 
         VBox controlsContainer = new VBox(
-                0,
-                pinnedGlobalBar,
-                new Separator(),
                 controlTabs
         );
 
+        VBox.setVgrow(
+                controlTabs,
+                Priority.ALWAYS
+        );
+
         controlsContainer.setPrefWidth(320);
+        controlsContainer.setMinWidth(280);
+        controlsContainer.setMaxWidth(380);
+        controlsContainer.setId("tool-sidebar");
 
 
         // --------------------------------------------------
-        // CANVAS CONTAINER
+        // CENTRAL MAZE WORKSPACE
         // --------------------------------------------------
 
-        StackPane canvasContainer = new StackPane(
+        workspaceContainer = new StackPane(
                 mazeCanvas
         );
 
-        canvasContainer.setAlignment(
+        workspaceContainer.setAlignment(
                 Pos.CENTER
         );
 
-        canvasContainer.setStyle(
-                "-fx-padding: 15;"
+        workspaceContainer.setPadding(
+                new Insets(15)
         );
+
+        workspaceContainer.setMinSize(0, 0);
+        workspaceContainer.setId("maze-workspace");
 
 
         // --------------------------------------------------
-        // MAIN LAYOUT
+        // BOTTOM STATUS BAR
+        // --------------------------------------------------
+
+        Label statusMessage = new Label("Ready");
+
+        Label workspaceMessage = new Label("Maze Workspace");
+
+        Region statusSpacer = new Region();
+
+        HBox.setHgrow(
+                statusSpacer,
+                Priority.ALWAYS
+        );
+
+        HBox statusBar = new HBox(
+                10,
+                statusMessage,
+                statusSpacer,
+                workspaceMessage
+        );
+
+        statusBar.setAlignment(
+                Pos.CENTER_LEFT
+        );
+
+        statusBar.setPadding(
+                new Insets(6, 12, 6, 12)
+        );
+
+        statusBar.setId("status-bar");
+
+
+        // --------------------------------------------------
+        // MAIN APPLICATION SHELL
         // --------------------------------------------------
 
         BorderPane root = new BorderPane();
 
-        root.setCenter(canvasContainer);
+        root.setTop(topArea);
+        root.setLeft(controlsContainer);
+        root.setCenter(workspaceContainer);
+        root.setBottom(statusBar);
 
-        root.setRight(controlsContainer);
+        root.setId("application-shell");
 
 
         // --------------------------------------------------
@@ -1072,7 +1172,7 @@ public final class MazeUIBuilder {
 
         scene = new Scene(
                 root,
-                940,
+                1280,
                 840
         );
 
@@ -1139,6 +1239,29 @@ public final class MazeUIBuilder {
 
     public Controls getControls() {
         return controls;
+    }
+
+    public StackPane getWorkspaceContainer() {
+        return workspaceContainer;
+    }
+
+
+    // --------------------------------------------------
+    // MENU HELPER
+    // --------------------------------------------------
+
+    private static MenuItem createMenuItem(
+            String text,
+            ButtonBase target
+    ) {
+
+        MenuItem menuItem = new MenuItem(text);
+
+        menuItem.setOnAction(
+                event -> target.fire()
+        );
+
+        return menuItem;
     }
 
 
