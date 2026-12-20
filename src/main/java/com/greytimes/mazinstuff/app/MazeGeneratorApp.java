@@ -23,6 +23,7 @@ import com.greytimes.mazinstuff.view.rendering.RectangularRenderer;
 import com.greytimes.mazinstuff.view.rendering.TriangularRenderer;
 
 import com.greytimes.mazinstuff.view.shell.MazeDocumentTabManager;
+import com.greytimes.mazinstuff.view.shell.MazeFileMenuBuilder;
 import com.greytimes.mazinstuff.view.shell.MazeToolbarBuilder;
 import com.greytimes.mazinstuff.view.shell.MazeUIBuilder;
 
@@ -65,6 +66,9 @@ import java.util.Random;
  *
  * One shared MazeCanvas is moved between document tab content hosts.
  * Controllers retain document-specific runtime state independently.
+ *
+ * Supports a complete multi-document file lifecycle:
+ * New, Open, Open Recent, Save, Save As, Close, Close All and Exit.
  */
 public class MazeGeneratorApp extends javafx.application.Application {
 
@@ -78,6 +82,12 @@ public class MazeGeneratorApp extends javafx.application.Application {
             new WorkspaceManager();
 
     private MazeDocumentTabManager documentTabManager;
+
+    private MazeFileMenuBuilder fileMenuBuilder;
+
+    // APPLICATION WINDOW
+
+    private Stage primaryStage;
 
     // APPLICATION STATE
 
@@ -126,6 +136,8 @@ public class MazeGeneratorApp extends javafx.application.Application {
 
     @Override
     public void start(Stage primaryStage) {
+
+        this.primaryStage = primaryStage;
 
         primaryStage.setTitle(
                 "Customizable JavaFX Maze Generator & Solver"
@@ -210,8 +222,6 @@ public class MazeGeneratorApp extends javafx.application.Application {
         // BUTTONS
 
         Button generateBtn = controls.generateButton();
-
-        Button stopGenerationBtn = controls.stopGenerationButton();
 
         Button exportBtn = controls.exportButton();
 
@@ -306,11 +316,11 @@ public class MazeGeneratorApp extends javafx.application.Application {
 
                         /*
                          * Opening a file creates a new document.
-                         * No existing document is replaced.
+                         * The tab manager performs the document switch.
                          */
                         () -> { },
 
-                        // Fallback generation.
+                        // Retained for compatibility with the existing API.
                         () -> startGenerationAnimation(
                                 20,
                                 20,
@@ -321,9 +331,15 @@ public class MazeGeneratorApp extends javafx.application.Application {
                 )
         );
 
+        // FILE MANAGER / TAB CALLBACKS
+
         fileManager.setDocumentTabCallbacks(
                 this::createNewDocument,
                 this::refreshDocumentTabTitles
+        );
+
+        fileManager.setOpenDocumentsSupplier(
+                workspaceManager::getOpenDocuments
         );
 
         // GENERATION CONFIGURATION LISTENERS
@@ -382,18 +398,20 @@ public class MazeGeneratorApp extends javafx.application.Application {
                         )
         );
 
+        // SEED
+
         seedTextField.textProperty().addListener(
                 (obs, oldValue, newValue) -> {
 
-                    if (synchronizingDocumentControls) {
+                    if (synchronizingDocumentControls
+                            || newValue == null
+                            || newValue.isBlank()) {
                         return;
                     }
 
                     MazeDocument document = getActiveDocument();
 
-                    if (document == null
-                            || newValue == null
-                            || newValue.isBlank()) {
+                    if (document == null) {
                         return;
                     }
 
@@ -411,13 +429,9 @@ public class MazeGeneratorApp extends javafx.application.Application {
                         }
 
                     } catch (NumberFormatException ignored) {
-
                         /*
                          * Text seeds remain supported by the generation
-                         * controller. Non-numeric text is parsed using
-                         * String.hashCode().
-                         *
-                         * Daily Challenge also uses a date string.
+                         * controller. Daily Challenge also uses a date.
                          */
                     }
                 }
@@ -451,7 +465,7 @@ public class MazeGeneratorApp extends javafx.application.Application {
                 }
         );
 
-        // FILE SAVE / GENERATION SETTINGS
+        // FOG SETTINGS
 
         fogOfWarToggle.selectedProperty().addListener(
                 (obs, oldValue, newValue) -> {
@@ -508,10 +522,6 @@ public class MazeGeneratorApp extends javafx.application.Application {
                 event -> generationController.stopGeneration()
         );
 
-        stopGenerationBtn.setOnAction(
-                event -> generationController.stopGeneration()
-        );
-
         commands.zoomIn().setOnAction(
                 event -> mazeCanvas.zoomIn()
         );
@@ -526,13 +536,14 @@ public class MazeGeneratorApp extends javafx.application.Application {
 
         // ENABLE COMMANDS ACCORDING TO THE ACTIVE DOCUMENT
 
-        var running = generationController.generationRunningProperty();
+        var running =
+                generationController.generationRunningProperty();
 
-        stopGenerationBtn.disableProperty().bind(running.not());
+        var paused =
+                generationController.generationPausedProperty();
 
-        var paused = generationController.generationPausedProperty();
-
-        var hasMaze = mazeCanvas.gridProperty().isNotNull();
+        var hasMaze =
+                mazeCanvas.gridProperty().isNotNull();
 
         commands.pause().disableProperty().bind(
                 running.not().or(paused)
@@ -585,7 +596,8 @@ public class MazeGeneratorApp extends javafx.application.Application {
                 return;
             }
 
-            boolean visible = showSolutionToggle.isSelected();
+            boolean visible =
+                    showSolutionToggle.isSelected();
 
             document.setSolutionVisible(visible);
 
@@ -599,7 +611,7 @@ public class MazeGeneratorApp extends javafx.application.Application {
 
                     clearSolution();
 
-                    // Keep the visibility preference enabled.
+                    // Retain the display preference.
                     document.setSolutionVisible(true);
 
                     updateStatistics(-1);
@@ -898,15 +910,48 @@ public class MazeGeneratorApp extends javafx.application.Application {
                 this::confirmDocumentClose
         );
 
-        /*
-         * When a tab closes, stop only that document's generation
-         * and gameplay animations and release its controller state.
-         */
+        // DOCUMENT RESOURCE CLEANUP
+
         documentTabManager.setDocumentClosingCallback(
                 this::releaseDocumentResources
         );
 
+        // INITIAL DOCUMENT
+
         documentTabManager.addInitialDocument(initialDocument);
+
+        // FILE OPEN CALLBACKS
+
+        fileManager.setDocumentOpenCallback(
+                documentTabManager::openDocumentForFile
+        );
+
+        // COMPLETE FILE MENU
+
+        fileMenuBuilder = new MazeFileMenuBuilder(
+                primaryStage,
+                scene,
+                fileManager,
+                documentTabManager,
+                workspaceManager,
+                this::createNewDocument,
+                this::requestExit
+        );
+
+        fileManager.setRecentFilesChangedCallback(
+                fileMenuBuilder::refreshRecentFiles
+        );
+
+        // WINDOW CLOSE CONFIRMATION
+
+        primaryStage.setOnCloseRequest(event -> {
+
+            if (documentTabManager != null
+                    && !documentTabManager.closeAllDocuments()) {
+
+                event.consume();
+            }
+        });
 
         // TAB KEYBOARD SHORTCUTS
 
@@ -927,6 +972,26 @@ public class MazeGeneratorApp extends javafx.application.Application {
         primaryStage.show();
     }
 
+    // FILE MENU EXIT
+
+    /**
+     * Exit menu action.
+     *
+     * The application closes only after every document has passed
+     * its individual unsaved-changes confirmation.
+     */
+    private void requestExit() {
+
+        if (documentTabManager == null) {
+            primaryStage.close();
+            return;
+        }
+
+        if (documentTabManager.closeAllDocuments()) {
+            primaryStage.close();
+        }
+    }
+
     // DOCUMENT CREATION
 
     private MazeDocument createNewDocument() {
@@ -943,8 +1008,7 @@ public class MazeGeneratorApp extends javafx.application.Application {
     /**
      * Tab switching must not stop generation or gameplay.
      *
-     * Both controllers keep their tasks indexed by document ID.
-     * The documentActivated callback performs the display switch.
+     * Controllers keep document-specific tasks indexed by document ID.
      */
     private void beforeDocumentSwitch(MazeDocument previousDocument) {
         // Intentionally no global animation teardown here.
@@ -972,7 +1036,9 @@ public class MazeGeneratorApp extends javafx.application.Application {
             return true;
         }
 
-        Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
+        Alert alert = new Alert(
+                Alert.AlertType.CONFIRMATION
+        );
 
         alert.setTitle("Unsaved Changes");
 
@@ -1002,19 +1068,28 @@ public class MazeGeneratorApp extends javafx.application.Application {
                 cancelButton
         );
 
-        Optional<ButtonType> result = alert.showAndWait();
+        Optional<ButtonType> result =
+                alert.showAndWait();
 
         ButtonType selected =
                 result.orElse(cancelButton);
 
         if (selected == saveButton) {
 
+            /*
+             * Select the document before invoking Save.
+             * Save Current then serializes this exact document.
+             */
             documentTabManager.selectDocument(document);
 
             fileManager.saveCurrent();
 
             refreshDocumentTabTitles();
 
+            /*
+             * A successful save clears modified state.
+             * A cancelled Save As or a failed save leaves it modified.
+             */
             return !document.isModified();
         }
 
@@ -1572,6 +1647,7 @@ public class MazeGeneratorApp extends javafx.application.Application {
         );
 
         if (document != null) {
+
             document.setSolutionPath(
                     mazeCanvas.getSolvedPath()
             );

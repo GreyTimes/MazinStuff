@@ -40,16 +40,20 @@ import java.io.File;
 import java.io.IOException;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 
@@ -59,14 +63,14 @@ import java.util.function.Supplier;
  * - Exporting maze images as PNG or JPG.
  *
  * Maze data and file metadata are owned by MazeDocument.
- * The file manager operates on the currently active document.
  *
- * Supports legacy file formats 1 and 2.
- * New files are saved using format version 3.
+ * New files use format version 3.
+ * Legacy format versions 1 and 2 remain supported.
  */
 public final class MazeFileManager {
 
     private static final double CANVAS_SIZE = 600.0;
+
     private static final double GEOMETRY_PADDING = 22.0;
 
     private static final int CURRENT_FORMAT_VERSION = 3;
@@ -104,17 +108,23 @@ public final class MazeFileManager {
 
     private final Dependencies dependencies;
 
-    /*
-     * These callbacks are configured by MazeGeneratorApp.
-     *
-     * createDocumentForOpen:
-     * Creates a new document and opens it in a new tab.
-     *
-     * refreshDocumentTabs:
-     * Refreshes tab titles after save/load operations.
-     */
+    // DOCUMENT CALLBACKS
+
     private Supplier<MazeDocument> createDocumentForOpen;
+
+    private Function<Path, MazeDocument> openDocumentForFile;
+
     private Runnable refreshDocumentTabs = () -> { };
+
+    private Supplier<List<MazeDocument>> openDocumentsSupplier =
+            List::of;
+
+    // RECENT FILES
+
+    private final RecentMazeFiles recentFiles =
+            new RecentMazeFiles();
+
+    private Runnable recentFilesChanged = () -> { };
 
     // CONSTRUCTOR
 
@@ -143,13 +153,13 @@ public final class MazeFileManager {
     /**
      * Configures the callbacks used by the tabbed document workspace.
      *
-     * The original Dependencies record is intentionally unchanged
-     * so existing callers and tests do not need a new constructor.
+     * Retains the original setter API from issue #56.
      */
     public void setDocumentTabCallbacks(
             Supplier<MazeDocument> createDocumentForOpen,
             Runnable refreshDocumentTabs
     ) {
+
         this.createDocumentForOpen = Objects.requireNonNull(
                 createDocumentForOpen,
                 "Document creation callback cannot be null."
@@ -159,6 +169,64 @@ public final class MazeFileManager {
                 refreshDocumentTabs,
                 "Tab refresh callback cannot be null."
         );
+    }
+
+    /**
+     * Configures path-aware document creation.
+     *
+     * The tab manager uses this to select an already-open file
+     * rather than opening a duplicate tab for the same path.
+     */
+    public void setDocumentOpenCallback(
+            Function<Path, MazeDocument> openDocumentForFile
+    ) {
+
+        this.openDocumentForFile = Objects.requireNonNull(
+                openDocumentForFile,
+                "Document open callback cannot be null."
+        );
+    }
+
+    /**
+     * Supplies all open documents for destination-path conflict checks.
+     */
+    public void setOpenDocumentsSupplier(
+            Supplier<List<MazeDocument>> openDocumentsSupplier
+    ) {
+
+        this.openDocumentsSupplier = Objects.requireNonNull(
+                openDocumentsSupplier,
+                "Open-documents supplier cannot be null."
+        );
+    }
+
+    /**
+     * Called after the recent-file list changes.
+     */
+    public void setRecentFilesChangedCallback(
+            Runnable callback
+    ) {
+
+        this.recentFilesChanged = Objects.requireNonNull(
+                callback,
+                "Recent-files callback cannot be null."
+        );
+    }
+
+    // RECENT FILE API
+
+    public List<Path> getRecentFiles() {
+        return recentFiles.getRecentFiles();
+    }
+
+    public void clearRecentFiles() {
+        recentFiles.clear();
+        recentFilesChanged.run();
+    }
+
+    private void recordRecentFile(Path path) {
+        recentFiles.add(path);
+        recentFilesChanged.run();
     }
 
     // ACTIVE DOCUMENT
@@ -185,24 +253,58 @@ public final class MazeFileManager {
         );
 
         dependencies.saveMazeButton().setOnAction(
-                event -> saveLabyrinthFile(true)
+                event -> saveAsCurrent()
         );
 
         dependencies.loadMazeButton().setOnAction(
-                event -> loadLabyrinthFile()
+                event -> openCurrent()
         );
     }
 
+    // OPEN API
+
     /**
-     * Public entry point for the toolbar and menu Open command.
+     * Opens a file using the normal file chooser.
+     *
+     * A successful open creates a separate document tab.
      */
     public void openCurrent() {
         loadLabyrinthFile();
     }
 
     /**
-     * Saves the active document using its existing file path,
-     * or asks for a path when it has not been saved before.
+     * Opens a specific file path.
+     *
+     * Used by Open Recent.
+     */
+    public void openFile(Path path) {
+
+        if (path == null) {
+            return;
+        }
+
+        Path normalized = path.toAbsolutePath().normalize();
+
+        if (!Files.isRegularFile(normalized)) {
+
+            showError(
+                    "Open Error",
+                    "The selected maze file could not be found.",
+                    normalized.toString()
+            );
+
+            return;
+        }
+
+        loadLabyrinthFile(normalized.toFile());
+    }
+
+    // SAVE API
+
+    /**
+     * Saves the active document.
+     *
+     * If it has no path yet, Save opens a Save As dialog.
      */
     public void saveCurrent() {
         saveLabyrinthFile(false);
@@ -215,11 +317,20 @@ public final class MazeFileManager {
         saveLabyrinthFile(true);
     }
 
+    public boolean canSaveCurrent() {
+
+        MazeDocument document = getActiveDocument();
+
+        return document != null
+                && document.getGrid() != null;
+    }
+
     // IMAGE EXPORT
 
     private void exportMazeImage() {
 
         MazeCanvas mazeCanvas = dependencies.mazeCanvas();
+
         MazeGrid grid = getActiveGrid();
 
         if (mazeCanvas == null || grid == null) {
@@ -241,10 +352,15 @@ public final class MazeFileManager {
                     new ChoiceDialog<>("PNG", "PNG", "JPG");
 
             formatDialog.setTitle("Export Image Format");
-            formatDialog.setHeaderText("Choose Image Export Format");
+
+            formatDialog.setHeaderText(
+                    "Choose Image Export Format"
+            );
+
             formatDialog.setContentText("Format:");
 
-            Optional<String> result = formatDialog.showAndWait();
+            Optional<String> result =
+                    formatDialog.showAndWait();
 
             if (result.isEmpty()) {
                 return;
@@ -293,10 +409,18 @@ public final class MazeFileManager {
 
             // SNAPSHOT CANVAS
 
-            int width = Math.max(1, (int) mazeCanvas.getWidth());
-            int height = Math.max(1, (int) mazeCanvas.getHeight());
+            int width = Math.max(
+                    1,
+                    (int) mazeCanvas.getWidth()
+            );
 
-            WritableImage image = new WritableImage(width, height);
+            int height = Math.max(
+                    1,
+                    (int) mazeCanvas.getHeight()
+            );
+
+            WritableImage image =
+                    new WritableImage(width, height);
 
             mazeCanvas.snapshot(null, image);
 
@@ -319,7 +443,8 @@ public final class MazeFileManager {
                         BufferedImage.TYPE_INT_RGB
                 );
 
-                Graphics2D graphics = solidImage.createGraphics();
+                Graphics2D graphics =
+                        solidImage.createGraphics();
 
                 try {
 
@@ -329,7 +454,12 @@ public final class MazeFileManager {
                                     : java.awt.Color.WHITE
                     );
 
-                    graphics.fillRect(0, 0, width, height);
+                    graphics.fillRect(
+                            0,
+                            0,
+                            width,
+                            height
+                    );
 
                     graphics.drawImage(
                             bufferedImage,
@@ -379,17 +509,11 @@ public final class MazeFileManager {
 
         } catch (Exception ex) {
 
-            Alert alert = new Alert(Alert.AlertType.ERROR);
-
-            alert.setTitle("Export Error");
-            alert.setHeaderText("Failed to export maze image.");
-
-            alert.setContentText(
-                    "Check disk space or write permissions: "
-                            + ex.getMessage()
+            showError(
+                    "Export Error",
+                    "Failed to export maze image.",
+                    ex.getMessage()
             );
-
-            alert.showAndWait();
         }
     }
 
@@ -397,6 +521,12 @@ public final class MazeFileManager {
 
     private void saveLabyrinthFile(boolean saveAs) {
 
+        /*
+         * Capture the document once.
+         *
+         * All serialization and file metadata updates below use this
+         * exact reference, never a later lookup of the active tab.
+         */
         MazeDocument document = getActiveDocument();
 
         if (document == null || document.getGrid() == null) {
@@ -441,15 +571,57 @@ public final class MazeFileManager {
 
                 Path parent = path.getParent();
 
-                if (parent != null && Files.isDirectory(parent)) {
+                if (parent != null
+                        && Files.isDirectory(parent)) {
                     chooser.setInitialDirectory(parent.toFile());
                 }
             });
 
-            file = chooser.showSaveDialog(dependencies.owner());
+            file = chooser.showSaveDialog(
+                    dependencies.owner()
+            );
         }
 
         if (file == null) {
+            return;
+        }
+
+        file = ensureMazeExtension(file);
+
+        Path targetPath = file.toPath()
+                .toAbsolutePath()
+                .normalize();
+
+        // PREVENT SAVING OVER ANOTHER OPEN DOCUMENT
+
+        if (isPathOwnedByAnotherDocument(
+                targetPath,
+                document
+        )) {
+
+            showError(
+                    "Save Conflict",
+                    "Another open document already uses this file path.",
+                    targetPath.toString()
+            );
+
+            return;
+        }
+
+        // CONFIRM OVERWRITE FOR SAVE AS
+
+        Path currentPath = document.getFilePath()
+                .map(path -> path.toAbsolutePath().normalize())
+                .orElse(null);
+
+        boolean sameCurrentPath =
+                currentPath != null
+                        && currentPath.equals(targetPath);
+
+        if (Files.exists(targetPath)
+                && saveAs
+                && !sameCurrentPath
+                && !confirmOverwrite(targetPath)) {
             return;
         }
 
@@ -462,17 +634,34 @@ public final class MazeFileManager {
                             .setPrettyPrinting()
                             .create();
 
-            Map<String, Object> data = new LinkedHashMap<>();
+            Map<String, Object> data =
+                    new LinkedHashMap<>();
 
-            data.put("formatVersion", CURRENT_FORMAT_VERSION);
+            data.put(
+                    "formatVersion",
+                    CURRENT_FORMAT_VERSION
+            );
+
             data.put("cols", grid.cols);
+
             data.put("rows", grid.rows);
-            data.put("topology", grid.getTopology().name());
-            data.put("polarRingCount", grid.getPolarRingCount());
+
+            data.put(
+                    "topology",
+                    grid.getTopology().name()
+            );
+
+            data.put(
+                    "polarRingCount",
+                    grid.getPolarRingCount()
+            );
 
             // DOCUMENT METADATA
 
-            data.put("seed", String.valueOf(document.getSeed()));
+            data.put(
+                    "seed",
+                    String.valueOf(document.getSeed())
+            );
 
             data.put(
                     "fogOfWarEnabled",
@@ -492,40 +681,60 @@ public final class MazeFileManager {
             Map<String, Object> generationData =
                     new LinkedHashMap<>();
 
-            generationData.put("topology", settings.topology().name());
-            generationData.put("width", settings.width());
-            generationData.put("height", settings.height());
+            generationData.put(
+                    "topology",
+                    settings.topology().name()
+            );
+
+            generationData.put(
+                    "width",
+                    settings.width()
+            );
+
+            generationData.put(
+                    "height",
+                    settings.height()
+            );
 
             generationData.put(
                     "entranceExitMode",
                     settings.entranceExitMode().name()
             );
 
-            generationData.put("algorithm", settings.algorithm());
+            generationData.put(
+                    "algorithm",
+                    settings.algorithm()
+            );
 
             generationData.put(
                     "complexityFactor",
                     settings.complexityFactor()
             );
 
-            data.put("generationSettings", generationData);
+            data.put(
+                    "generationSettings",
+                    generationData
+            );
 
             // SERIALIZE CELLS
 
-            List<Cell> allCells = grid.getAllCells();
+            List<Cell> allCells =
+                    grid.getAllCells();
 
             /*
              * Stable IDs are necessary because triangular cells
              * can share the same x/y coordinates.
              */
 
-            Map<Cell, Integer> cellIds = new IdentityHashMap<>();
+            Map<Cell, Integer> cellIds =
+                    new IdentityHashMap<>();
 
             for (int i = 0; i < allCells.size(); i++) {
                 cellIds.put(allCells.get(i), i);
             }
 
-            List<Map<String, Object>> cellList = new ArrayList<>();
+            List<Map<String, Object>> cellList =
+                    new ArrayList<>();
 
             for (int cellIndex = 0;
                  cellIndex < allCells.size();
@@ -533,16 +742,39 @@ public final class MazeFileManager {
 
                 Cell cell = allCells.get(cellIndex);
 
-                Map<String, Object> cellData = new LinkedHashMap<>();
+                Map<String, Object> cellData =
+                        new LinkedHashMap<>();
 
                 cellData.put("id", cellIndex);
+
                 cellData.put("x", cell.x);
+
                 cellData.put("y", cell.y);
-                cellData.put("screenX", cell.getScreenX());
-                cellData.put("screenY", cell.getScreenY());
-                cellData.put("discovered", cell.discovered);
-                cellData.put("isEntrance", cell.isEntrance);
-                cellData.put("isExit", cell.isExit);
+
+                cellData.put(
+                        "screenX",
+                        cell.getScreenX()
+                );
+
+                cellData.put(
+                        "screenY",
+                        cell.getScreenY()
+                );
+
+                cellData.put(
+                        "discovered",
+                        cell.discovered
+                );
+
+                cellData.put(
+                        "isEntrance",
+                        cell.isEntrance
+                );
+
+                cellData.put(
+                        "isExit",
+                        cell.isExit
+                );
 
                 // SAVE NEIGHBOURS USING STABLE CELL IDS
 
@@ -559,11 +791,14 @@ public final class MazeFileManager {
 
                     Cell neighbor = entry.getKey();
 
-                    Integer neighborId = cellIds.get(neighbor);
+                    Integer neighborId =
+                            cellIds.get(neighbor);
 
-                    boolean open = Boolean.TRUE.equals(entry.getValue());
+                    boolean open =
+                            Boolean.TRUE.equals(entry.getValue());
 
                     if (neighborId != null) {
+
                         neighborsById.put(
                                 String.valueOf(neighborId),
                                 open
@@ -576,25 +811,37 @@ public final class MazeFileManager {
                     );
                 }
 
-                cellData.put("neighborsById", neighborsById);
-                cellData.put("neighbors", legacyNeighbors);
+                cellData.put(
+                        "neighborsById",
+                        neighborsById
+                );
+
+                cellData.put(
+                        "neighbors",
+                        legacyNeighbors
+                );
 
                 // SAVE RECTANGULAR WALLS INCLUDING EXTERIOR OPENINGS
 
                 if (grid.getTopology() == TopologyType.RECTANGULAR) {
 
-                    List<Boolean> savedWalls = new ArrayList<>(4);
+                    List<Boolean> savedWalls =
+                            new ArrayList<>(4);
 
                     for (boolean wall : cell.walls) {
                         savedWalls.add(wall);
                     }
 
-                    cellData.put("walls", savedWalls);
+                    cellData.put(
+                            "walls",
+                            savedWalls
+                    );
                 }
 
                 // SAVE POLYGON ENTRANCE / EXIT OPENING
 
                 if (cell instanceof PolygonCell polygon) {
+
                     cellData.put(
                             "openingEdgeIndex",
                             polygon.getOpeningEdgeIndex()
@@ -606,17 +853,18 @@ public final class MazeFileManager {
 
             data.put("cells", cellList);
 
-            // WRITE FILE
+            // WRITE FILE ATOMICALLY
 
-            Files.writeString(
-                    file.toPath(),
-                    gson.toJson(data),
-                    StandardCharsets.UTF_8
+            writeAtomically(
+                    targetPath,
+                    gson.toJson(data)
             );
 
-            // UPDATE DOCUMENT FILE METADATA
+            // UPDATE DOCUMENT FILE METADATA ONLY AFTER SUCCESS
 
-            document.markSaved(file.toPath());
+            document.markSaved(targetPath);
+
+            recordRecentFile(targetPath);
 
             refreshDocumentTabs.run();
 
@@ -628,37 +876,165 @@ public final class MazeFileManager {
 
         } catch (Exception ex) {
 
-            Alert alert = new Alert(
-                    Alert.AlertType.ERROR,
-                    "Failed to save labyrinth file: " + ex.getMessage(),
-                    ButtonType.OK
+            showError(
+                    "Save Error",
+                    "Failed to save labyrinth file.",
+                    ex.getMessage()
+            );
+        }
+    }
+
+    /**
+     * Writes to a temporary file in the same directory, then replaces
+     * the destination. This avoids leaving a partially written .maze
+     * file when writing fails.
+     */
+    private static void writeAtomically(
+            Path target,
+            String content
+    ) throws IOException {
+
+        Path absoluteTarget =
+                target.toAbsolutePath().normalize();
+
+        Path parent = absoluteTarget.getParent();
+
+        if (parent == null) {
+            throw new IOException(
+                    "The destination directory is invalid."
+            );
+        }
+
+        Files.createDirectories(parent);
+
+        Path temporaryFile = Files.createTempFile(
+                parent,
+                ".mazinstuff-",
+                ".tmp"
+        );
+
+        try {
+
+            Files.writeString(
+                    temporaryFile,
+                    content,
+                    StandardCharsets.UTF_8
             );
 
-            alert.showAndWait();
+            try {
+
+                Files.move(
+                        temporaryFile,
+                        absoluteTarget,
+                        StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE
+                );
+
+            } catch (AtomicMoveNotSupportedException ex) {
+
+                Files.move(
+                        temporaryFile,
+                        absoluteTarget,
+                        StandardCopyOption.REPLACE_EXISTING
+                );
+            }
+
+        } finally {
+
+            Files.deleteIfExists(temporaryFile);
         }
+    }
+
+    private static File ensureMazeExtension(File file) {
+
+        String name = file.getName();
+
+        if (name.toLowerCase(java.util.Locale.ROOT)
+                .endsWith(".maze")) {
+            return file;
+        }
+
+        return new File(
+                file.getParentFile(),
+                name + ".maze"
+        );
+    }
+
+    private boolean confirmOverwrite(Path path) {
+
+        Alert alert = new Alert(
+                Alert.AlertType.CONFIRMATION
+        );
+
+        alert.setTitle("Confirm Overwrite");
+
+        alert.setHeaderText(
+                "A file with this name already exists."
+        );
+
+        alert.setContentText(
+                "Do you want to replace this file?\n\n"
+                        + path
+        );
+
+        ButtonType replaceButton =
+                new ButtonType("Replace");
+
+        ButtonType cancelButton =
+                new ButtonType(
+                        "Cancel",
+                        javafx.scene.control.ButtonBar.ButtonData.CANCEL_CLOSE
+                );
+
+        alert.getButtonTypes().setAll(
+                replaceButton,
+                cancelButton
+        );
+
+        return alert.showAndWait()
+                .filter(replaceButton::equals)
+                .isPresent();
+    }
+
+    private boolean isPathOwnedByAnotherDocument(
+            Path targetPath,
+            MazeDocument savingDocument
+    ) {
+
+        List<MazeDocument> openDocuments =
+                openDocumentsSupplier.get();
+
+        if (openDocuments == null) {
+            return false;
+        }
+
+        for (MazeDocument other : openDocuments) {
+
+            if (other == null || other == savingDocument) {
+                continue;
+            }
+
+            boolean samePath = other.getFilePath()
+                    .map(path -> path.toAbsolutePath()
+                            .normalize()
+                            .equals(targetPath))
+                    .orElse(false);
+
+            if (samePath) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // LOAD LABYRINTH
 
     private void loadLabyrinthFile() {
 
-        /*
-         * Keep the current document as a source of fallback metadata.
-         *
-         * When no tab is open, a temporary document supplies defaults
-         * until the file is validated and the real document is created.
-         */
-        MazeDocument document = getActiveDocument();
-
-        if (document == null) {
-            document = new MazeDocument();
-        }
-
-        // FILE CHOOSER
-
         FileChooser fileChooser = new FileChooser();
 
-        fileChooser.setTitle("Load Labyrinth File");
+        fileChooser.setTitle("Open Maze");
 
         fileChooser.getExtensionFilters().add(
                 new FileChooser.ExtensionFilter(
@@ -675,18 +1051,78 @@ public final class MazeFileManager {
             return;
         }
 
+        loadLabyrinthFile(file);
+    }
+
+    /**
+     * Loads a specific path after checking whether it is already open.
+     */
+    private void loadLabyrinthFile(File file) {
+
+        if (file == null) {
+            return;
+        }
+
+        Path filePath = file.toPath()
+                .toAbsolutePath()
+                .normalize();
+
+        if (!Files.isRegularFile(filePath)) {
+
+            showError(
+                    "Open Error",
+                    "The selected maze file does not exist.",
+                    filePath.toString()
+            );
+
+            return;
+        }
+
+        // SELECT AN ALREADY-OPEN DOCUMENT INSTEAD OF DUPLICATING IT
+
+        for (MazeDocument openDocument : openDocumentsSupplier.get()) {
+
+            boolean samePath = openDocument.getFilePath()
+                    .map(path -> path.toAbsolutePath()
+                            .normalize()
+                            .equals(filePath))
+                    .orElse(false);
+
+            if (samePath) {
+
+                if (openDocumentForFile != null) {
+                    openDocumentForFile.apply(filePath);
+                }
+
+                return;
+            }
+        }
+
+        /*
+         * A temporary document provides compatibility defaults for
+         * legacy files when the workspace has no active document.
+         *
+         * It is not registered in WorkspaceManager.
+         */
+        MazeDocument defaultsDocument =
+                getActiveDocument() != null
+                        ? getActiveDocument()
+                        : new MazeDocument();
+
         try {
 
             // READ JSON
 
             String json = Files.readString(
-                    file.toPath(),
+                    filePath,
                     StandardCharsets.UTF_8
             );
 
-            com.google.gson.Gson gson = new com.google.gson.Gson();
+            com.google.gson.Gson gson =
+                    new com.google.gson.Gson();
 
-            Map<?, ?> data = gson.fromJson(json, Map.class);
+            Map<?, ?> data =
+                    gson.fromJson(json, Map.class);
 
             // VALIDATE FILE STRUCTURE
 
@@ -726,9 +1162,10 @@ public final class MazeFileManager {
                     "Maze rows"
             );
 
-            TopologyType topology = TopologyType.valueOf(
-                    String.valueOf(data.get("topology"))
-            );
+            TopologyType topology =
+                    TopologyType.valueOf(
+                            String.valueOf(data.get("topology"))
+                    );
 
             // READ DOCUMENT METADATA
 
@@ -737,21 +1174,30 @@ public final class MazeFileManager {
             long loadedSeed;
 
             if (savedSeed instanceof String seedText) {
+
                 try {
                     loadedSeed = Long.parseLong(seedText);
+
                 } catch (NumberFormatException ex) {
+
                     throw new IllegalArgumentException(
                             "Invalid saved seed: " + seedText,
                             ex
                     );
                 }
+
             } else if (savedSeed instanceof Number seedNumber) {
-                // Backward compatibility with older files that stored seeds as numbers.
+
+                // Backward compatibility with files storing seeds as numbers.
                 loadedSeed = seedNumber.longValue();
+
             } else if (savedSeed == null) {
-                // Backward compatibility with files that do not contain a seed.
-                loadedSeed = document.getSeed();
+
+                // Backward compatibility with files without a seed.
+                loadedSeed = defaultsDocument.getSeed();
+
             } else {
+
                 throw new IllegalArgumentException(
                         "Invalid seed value in .maze file."
                 );
@@ -760,14 +1206,15 @@ public final class MazeFileManager {
             boolean loadedFogEnabled =
                     data.get("fogOfWarEnabled") instanceof Boolean fog
                             ? fog
-                            : document.isFogOfWarEnabled();
+                            : defaultsDocument.isFogOfWarEnabled();
 
             int loadedFogRadius =
                     data.get("fogRadius") instanceof Number radius
                             ? radius.intValue()
-                            : document.getFogRadius();
+                            : defaultsDocument.getFogRadius();
 
             if (loadedFogRadius < 1) {
+
                 throw new IllegalArgumentException(
                         "Saved fog radius must be positive."
                 );
@@ -802,9 +1249,11 @@ public final class MazeFileManager {
                 );
             }
 
-            List<Cell> loadedCells = loadedGrid.getAllCells();
+            List<Cell> loadedCells =
+                    loadedGrid.getAllCells();
 
             if (cellList.size() != loadedCells.size()) {
+
                 throw new IllegalArgumentException(
                         "Saved cell count does not match the generated grid."
                 );
@@ -818,12 +1267,13 @@ public final class MazeFileManager {
                  recordIndex++) {
 
                 if (!(cellList.get(recordIndex) instanceof Map<?, ?> cellData)) {
+
                     throw new IllegalArgumentException(
                             "Invalid cell data at index " + recordIndex
                     );
                 }
 
-                // Version 2 and later use explicit IDs.
+                // VERSION 2 AND LATER USE EXPLICIT IDS
 
                 int cellId =
                         cellData.get("id") instanceof Number id
@@ -831,12 +1281,14 @@ public final class MazeFileManager {
                                 : recordIndex;
 
                 if (cellId < 0 || cellId >= loadedCells.size()) {
+
                     throw new IllegalArgumentException(
                             "Invalid cell ID: " + cellId
                     );
                 }
 
                 if (restoredCellIds[cellId]) {
+
                     throw new IllegalArgumentException(
                             "Duplicate cell ID: " + cellId
                     );
@@ -879,10 +1331,13 @@ public final class MazeFileManager {
                         int neighborId;
 
                         try {
+
                             neighborId = Integer.parseInt(
                                     String.valueOf(entry.getKey())
                             );
+
                         } catch (NumberFormatException ex) {
+
                             throw new IllegalArgumentException(
                                     "Invalid neighbor ID: " + entry.getKey(),
                                     ex
@@ -897,9 +1352,13 @@ public final class MazeFileManager {
                             );
                         }
 
-                        Cell neighbor = loadedCells.get(neighborId);
+                        Cell neighbor =
+                                loadedCells.get(neighborId);
 
-                        loadedGrid.removeWalls(cell, neighbor);
+                        loadedGrid.removeWalls(
+                                cell,
+                                neighbor
+                        );
                     }
 
                 } else {
@@ -931,7 +1390,10 @@ public final class MazeFileManager {
 
                             if (neighbor != null) {
 
-                                loadedGrid.removeWalls(cell, neighbor);
+                                loadedGrid.removeWalls(
+                                        cell,
+                                        neighbor
+                                );
 
                             } else {
 
@@ -950,6 +1412,7 @@ public final class MazeFileManager {
                         && cell.walls != null) {
 
                     if (savedWalls.size() != cell.walls.length) {
+
                         throw new IllegalArgumentException(
                                 "Invalid wall data for cell " + cellId
                         );
@@ -960,6 +1423,7 @@ public final class MazeFileManager {
                         Object wallValue = savedWalls.get(i);
 
                         if (!(wallValue instanceof Boolean wall)) {
+
                             throw new IllegalArgumentException(
                                     "Invalid wall value for cell " + cellId
                             );
@@ -987,6 +1451,7 @@ public final class MazeFileManager {
                  cellId++) {
 
                 if (!restoredCellIds[cellId]) {
+
                     throw new IllegalArgumentException(
                             "Missing cell ID: " + cellId
                     );
@@ -997,8 +1462,11 @@ public final class MazeFileManager {
 
             if (formatVersion < 2) {
 
-                Cell entrance = loadedGrid.getEntranceCell();
-                Cell exit = loadedGrid.getExitCell();
+                Cell entrance =
+                        loadedGrid.getEntranceCell();
+
+                Cell exit =
+                        loadedGrid.getExitCell();
 
                 if (entrance != null
                         && exit != null
@@ -1012,22 +1480,32 @@ public final class MazeFileManager {
             }
 
             /*
-             * The file has now passed validation.
+             * All file contents have now been parsed and validated.
              *
-             * Create a separate document instead of replacing the
-             * document that was previously active.
+             * Only now create a new tab. If parsing fails, the existing
+             * workspace remains completely untouched.
              */
             dependencies.beforeDocumentReplacement().run();
 
-            document = createDocumentForOpen.get();
+            MazeDocument document;
+
+            if (openDocumentForFile != null) {
+
+                document = openDocumentForFile.apply(filePath);
+
+            } else {
+
+                document = createDocumentForOpen.get();
+            }
 
             if (document == null) {
+
                 throw new IllegalStateException(
                         "Could not create a document for the opened maze."
                 );
             }
 
-            // UPDATE NEW DOCUMENT
+            // ASSIGN DATA TO THE NEW DOCUMENT
 
             document.setGrid(loadedGrid);
 
@@ -1041,27 +1519,36 @@ public final class MazeFileManager {
 
             // SELECT RENDERER AND APPLY GEOMETRY
 
-            MazeCanvas canvas = dependencies.mazeCanvas();
+            MazeCanvas canvas =
+                    dependencies.mazeCanvas();
 
             switch (topology) {
 
                 case RECTANGULAR -> {
 
-                    canvas.setRenderer(new RectangularRenderer());
+                    canvas.setRenderer(
+                            new RectangularRenderer()
+                    );
 
                     double cellSize = CANVAS_SIZE
                             / Math.max(cols, rows);
 
-                    double renderWidth = cols * cellSize;
-                    double renderHeight = rows * cellSize;
+                    double renderWidth =
+                            cols * cellSize;
+
+                    double renderHeight =
+                            rows * cellSize;
 
                     canvas.resizeCanvas(
                             renderWidth,
                             renderHeight
                     );
 
-                    double cellWidth = renderWidth / cols;
-                    double cellHeight = renderHeight / rows;
+                    double cellWidth =
+                            renderWidth / cols;
+
+                    double cellHeight =
+                            renderHeight / rows;
 
                     for (Cell cell : loadedGrid.getAllCells()) {
 
@@ -1075,7 +1562,9 @@ public final class MazeFileManager {
 
                 case CIRCULAR -> {
 
-                    canvas.setRenderer(new CircularRenderer());
+                    canvas.setRenderer(
+                            new CircularRenderer()
+                    );
 
                     canvas.resizeCanvas(
                             CANVAS_SIZE,
@@ -1091,7 +1580,9 @@ public final class MazeFileManager {
 
                 case HEXAGONAL -> {
 
-                    canvas.setRenderer(new HexagonalRenderer());
+                    canvas.setRenderer(
+                            new HexagonalRenderer()
+                    );
 
                     canvas.resizeCanvas(
                             CANVAS_SIZE,
@@ -1107,7 +1598,9 @@ public final class MazeFileManager {
 
                 case TRIANGULAR -> {
 
-                    canvas.setRenderer(new TriangularRenderer());
+                    canvas.setRenderer(
+                            new TriangularRenderer()
+                    );
 
                     canvas.resizeCanvas(
                             CANVAS_SIZE,
@@ -1157,7 +1650,9 @@ public final class MazeFileManager {
 
             // RECORD SUCCESSFUL LOAD
 
-            document.markSaved(file.toPath());
+            document.markSaved(filePath);
+
+            recordRecentFile(filePath);
 
             refreshDocumentTabs.run();
 
@@ -1171,29 +1666,18 @@ public final class MazeFileManager {
 
         } catch (Exception ex) {
 
-            Alert alert = new Alert(Alert.AlertType.ERROR);
-
-            alert.setTitle("Load Error");
-
-            alert.setHeaderText(
-                    "Failed to load labyrinth file."
-            );
-
-            alert.setContentText(
-                    "The file is corrupt or incompatible: "
+            /*
+             * Do not generate a fallback maze here.
+             *
+             * A failed or incompatible file must not modify the active
+             * document or replace a user's unsaved work.
+             */
+            showError(
+                    "Load Error",
+                    "Failed to load labyrinth file.",
+                    "The file is corrupt or incompatible:\n"
                             + ex.getMessage()
-                            + "\n\nFalling back to a default 20x20 maze."
             );
-
-            alert.showAndWait();
-
-            // FALLBACK DEFAULT GENERATION
-
-            dependencies.shapeCombo().setValue(
-                    TopologyType.RECTANGULAR
-            );
-
-            dependencies.fallbackGeneration().run();
         }
     }
 
@@ -1208,7 +1692,7 @@ public final class MazeFileManager {
 
         if (!(data.get("generationSettings") instanceof Map<?, ?> savedSettings)) {
 
-            // Legacy files did not store generation settings.
+            // LEGACY FILES DID NOT STORE GENERATION SETTINGS
 
             return new MazeGenerationSettings(
                     topology,
@@ -1223,14 +1707,16 @@ public final class MazeFileManager {
             );
         }
 
-        TopologyType savedTopology = TopologyType.valueOf(
-                requiredString(
-                        savedSettings.get("topology"),
-                        "Generation topology"
-                )
-        );
+        TopologyType savedTopology =
+                TopologyType.valueOf(
+                        requiredString(
+                                savedSettings.get("topology"),
+                                "Generation topology"
+                        )
+                );
 
         if (savedTopology != topology) {
+
             throw new IllegalArgumentException(
                     "Generation settings topology does not match the maze topology."
             );
@@ -1260,6 +1746,7 @@ public final class MazeFileManager {
         );
 
         if (!(savedSettings.get("complexityFactor") instanceof Number complexity)) {
+
             throw new IllegalArgumentException(
                     "Missing generation complexity factor."
             );
@@ -1372,6 +1859,7 @@ public final class MazeFileManager {
     ) {
 
         if (!(value instanceof Number number)) {
+
             throw new IllegalArgumentException(
                     "Missing or invalid " + fieldName + "."
             );
@@ -1380,6 +1868,7 @@ public final class MazeFileManager {
         int result = number.intValue();
 
         if (result < 1) {
+
             throw new IllegalArgumentException(
                     fieldName + " must be positive."
             );
@@ -1393,7 +1882,9 @@ public final class MazeFileManager {
             String fieldName
     ) {
 
-        if (!(value instanceof String text) || text.isBlank()) {
+        if (!(value instanceof String text)
+                || text.isBlank()) {
+
             throw new IllegalArgumentException(
                     "Missing or invalid " + fieldName + "."
             );
@@ -1424,7 +1915,8 @@ public final class MazeFileManager {
             return null;
         }
 
-        String[] coordinates = coordinateKey.split(",", 2);
+        String[] coordinates =
+                coordinateKey.split(",", 2);
 
         if (coordinates.length != 2) {
             return null;
@@ -1432,8 +1924,13 @@ public final class MazeFileManager {
 
         try {
 
-            int x = Integer.parseInt(coordinates[0].trim());
-            int y = Integer.parseInt(coordinates[1].trim());
+            int x = Integer.parseInt(
+                    coordinates[0].trim()
+            );
+
+            int y = Integer.parseInt(
+                    coordinates[1].trim()
+            );
 
             Cell match = null;
 
@@ -1465,5 +1962,30 @@ public final class MazeFileManager {
         } catch (NumberFormatException ex) {
             return null;
         }
+    }
+
+    // ERROR DIALOGS
+
+    private void showError(
+            String title,
+            String header,
+            String message
+    ) {
+
+        Alert alert = new Alert(
+                Alert.AlertType.ERROR
+        );
+
+        alert.setTitle(title);
+
+        alert.setHeaderText(header);
+
+        alert.setContentText(
+                message == null || message.isBlank()
+                        ? "No additional details are available."
+                        : message
+        );
+
+        alert.showAndWait();
     }
 }

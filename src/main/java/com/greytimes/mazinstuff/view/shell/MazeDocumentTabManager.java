@@ -17,7 +17,11 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 
+import java.nio.file.Path;
+
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -113,12 +117,8 @@ public final class MazeDocumentTabManager {
         );
     }
 
-    /**
-     * Configures the callback invoked when a document is actually closing.
-     *
-     * The application uses this to stop and release that document's
-     * generation and gameplay tasks.
-     */
+    // CALLBACKS
+
     public void setDocumentClosingCallback(
             Consumer<MazeDocument> documentClosing
     ) {
@@ -189,11 +189,6 @@ public final class MazeDocumentTabManager {
 
     // INITIAL DOCUMENT
 
-    /**
-     * Adds the document created during application startup.
-     *
-     * WorkspaceManager has already registered this document.
-     */
     public void addInitialDocument(MazeDocument document) {
 
         Objects.requireNonNull(
@@ -221,9 +216,6 @@ public final class MazeDocumentTabManager {
 
     // DOCUMENT CREATION
 
-    /**
-     * Creates and registers a new document and opens its tab.
-     */
     public MazeDocument createNewDocument() {
 
         if (displayedDocument != null) {
@@ -247,6 +239,44 @@ public final class MazeDocumentTabManager {
         );
 
         return document;
+    }
+
+    /**
+     * Returns the existing document for a path when it is already open.
+     * Otherwise creates and activates a new document tab.
+     *
+     * The caller should only populate the returned document when it
+     * has just been created. MazeFileManager checks duplicate paths
+     * before invoking this callback.
+     */
+    public MazeDocument openDocumentForFile(Path filePath) {
+
+        Objects.requireNonNull(
+                filePath,
+                "File path cannot be null."
+        );
+
+        Path normalizedPath = filePath
+                .toAbsolutePath()
+                .normalize();
+
+        for (MazeDocument document : documents.values()) {
+
+            boolean samePath = document.getFilePath()
+                    .map(path -> path.toAbsolutePath()
+                            .normalize()
+                            .equals(normalizedPath))
+                    .orElse(false);
+
+            if (samePath) {
+
+                selectDocument(document);
+
+                return document;
+            }
+        }
+
+        return createNewDocument();
     }
 
     private void createTab(MazeDocument document) {
@@ -331,12 +361,6 @@ public final class MazeDocumentTabManager {
 
     // DOCUMENT CLOSURE
 
-    /**
-     * Closes a specific document.
-     *
-     * The close confirmation callback handles Save / Discard / Cancel.
-     * Resource cleanup occurs only after the user has confirmed closure.
-     */
     public boolean closeDocument(MazeDocument document) {
 
         if (document == null) {
@@ -349,6 +373,10 @@ public final class MazeDocumentTabManager {
             return false;
         }
 
+        /*
+         * Confirmation is performed before any task or resource
+         * belonging to this document is stopped.
+         */
         if (!confirmCloseDocument.test(document)) {
             return false;
         }
@@ -363,7 +391,7 @@ public final class MazeDocumentTabManager {
             detachCanvasFromDocument(document);
         }
 
-        // STOP AND RELEASE ONLY THIS DOCUMENT'S RESOURCES
+        // RELEASE THE DOCUMENT'S RESOURCES
 
         documentClosing.accept(document);
 
@@ -424,6 +452,32 @@ public final class MazeDocumentTabManager {
         );
 
         return true;
+    }
+
+    /**
+     * Closes every open document.
+     *
+     * Each modified document is confirmed separately using the
+     * same Save / Discard / Cancel callback as an individual close.
+     *
+     * Returns false immediately when the user cancels a close.
+     */
+    public boolean closeAllDocuments() {
+
+        List<MazeDocument> documentsToClose =
+                new ArrayList<>(documents.values());
+
+        for (MazeDocument document : documentsToClose) {
+
+            if (documents.containsKey(document.getId())) {
+
+                if (!closeDocument(document)) {
+                    return false;
+                }
+            }
+        }
+
+        return documents.isEmpty();
     }
 
     // DOCUMENT ACTIVATION
@@ -627,7 +681,7 @@ public final class MazeDocumentTabManager {
             return true;
         }
 
-        if (code == KeyCode.W) {
+        if (code == KeyCode.W && !event.isShiftDown()) {
 
             closeDocument(displayedDocument);
 
@@ -672,5 +726,9 @@ public final class MazeDocumentTabManager {
 
     public int getOpenTabCount() {
         return tabs.size();
+    }
+
+    public List<MazeDocument> getOpenDocuments() {
+        return List.copyOf(documents.values());
     }
 }
