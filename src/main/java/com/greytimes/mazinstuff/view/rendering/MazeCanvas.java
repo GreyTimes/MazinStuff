@@ -2,6 +2,9 @@ package com.greytimes.mazinstuff.view.rendering;
 
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
+import javafx.scene.Cursor;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
 
 import com.greytimes.mazinstuff.model.grid.Cell;
 import com.greytimes.mazinstuff.model.grid.MazeGrid;
@@ -21,6 +24,17 @@ public class MazeCanvas extends Canvas {
 
     private static final Logger LOGGER =
             Logger.getLogger(MazeCanvas.class.getName());
+
+    // VIEWPORT CONSTANTS
+
+    private static final double MIN_ZOOM = 0.25;
+    private static final double MAX_ZOOM = 3.0;
+    private static final double ZOOM_STEP = 1.15;
+
+    private static final double PAN_DRAG_THRESHOLD = 4.0;
+    private static final double PAN_EPSILON = 1.0;
+
+    // MAZE STATE
 
     private MazeGrid grid;
 
@@ -44,9 +58,29 @@ public class MazeCanvas extends Canvas {
 
     private MazeRenderer renderer = new RectangularRenderer();
 
-    // --------------------------------------------------
+    // VIEWPORT STATE
+
+    /*
+     * Zoom and pan are applied to the Canvas node.
+     *
+     * The renderer continues using the original maze coordinates.
+     * Consequently, zooming and panning never modify cell geometry,
+     * topology, passages, or stored document data.
+     */
+
+    // PAN INTERACTION STATE
+
+    private boolean panCandidate = false;
+    private boolean panning = false;
+    private boolean suppressNextClick = false;
+
+    private double panStartSceneX;
+    private double panStartSceneY;
+
+    private double lastPanSceneX;
+    private double lastPanSceneY;
+
     // BATCHED RENDERING
-    // --------------------------------------------------
 
     /*
      * Nested update batches are supported.
@@ -103,6 +137,8 @@ public class MazeCanvas extends Canvas {
         renderer.setThemeConfig(themeConfig);
         renderer.setDarkMode(darkMode);
 
+        initializeViewportInteraction();
+
         draw();
     }
 
@@ -113,6 +149,398 @@ public class MazeCanvas extends Canvas {
         }
 
         return Math.max(1.0, dimension);
+    }
+
+    // --------------------------------------------------
+    // VIEWPORT INTERACTION
+    // --------------------------------------------------
+
+    /**
+     * Installs mouse event filters for viewport panning.
+     *
+     * Event filters are used instead of replacing the Canvas
+     * mouse handlers, so existing gameplay and custom-selection
+     * handlers continue to work.
+     *
+     * Dragging with the primary mouse button pans the maze
+     * whenever the current zoom makes the maze larger than
+     * the available viewport.
+     */
+    private void initializeViewportInteraction() {
+
+        addEventFilter(
+                MouseEvent.MOUSE_PRESSED,
+                this::handlePanPressed
+        );
+
+        addEventFilter(
+                MouseEvent.MOUSE_DRAGGED,
+                this::handlePanDragged
+        );
+
+        addEventFilter(
+                MouseEvent.MOUSE_RELEASED,
+                this::handlePanReleased
+        );
+
+        addEventFilter(
+                MouseEvent.MOUSE_CLICKED,
+                this::handlePanClick
+        );
+
+        addEventHandler(
+                MouseEvent.MOUSE_ENTERED,
+                event -> updatePanCursor()
+        );
+
+        addEventHandler(
+                MouseEvent.MOUSE_EXITED,
+                event -> {
+                    if (!panning) {
+                        setCursor(Cursor.DEFAULT);
+                    }
+                }
+        );
+    }
+
+    // PAN START
+
+    private void handlePanPressed(MouseEvent event) {
+
+        /*
+         * Clear a potential stale click-suppression flag.
+         *
+         * This matters when a drag ends without JavaFX producing
+         * a subsequent MOUSE_CLICKED event.
+         */
+        suppressNextClick = false;
+
+        panCandidate = false;
+        panning = false;
+
+        if (event.getButton() != MouseButton.PRIMARY) {
+            return;
+        }
+
+        if (!canPan()) {
+            return;
+        }
+
+        panCandidate = true;
+
+        panStartSceneX = event.getSceneX();
+        panStartSceneY = event.getSceneY();
+
+        lastPanSceneX = panStartSceneX;
+        lastPanSceneY = panStartSceneY;
+    }
+
+    // PAN MOVEMENT
+
+    private void handlePanDragged(MouseEvent event) {
+
+        if (!panCandidate || !event.isPrimaryButtonDown()) {
+            return;
+        }
+
+        double currentSceneX = event.getSceneX();
+        double currentSceneY = event.getSceneY();
+
+        /*
+         * A small movement should remain an ordinary click.
+         *
+         * This prevents normal maze interaction and custom
+         * entrance/exit selection from being interpreted as pans.
+         */
+        if (!panning) {
+
+            double totalDistance = Math.hypot(
+                    currentSceneX - panStartSceneX,
+                    currentSceneY - panStartSceneY
+            );
+
+            if (totalDistance < PAN_DRAG_THRESHOLD) {
+                return;
+            }
+
+            panning = true;
+            suppressNextClick = true;
+
+            setCursor(Cursor.CLOSED_HAND);
+        }
+
+        double deltaX = currentSceneX - lastPanSceneX;
+        double deltaY = currentSceneY - lastPanSceneY;
+
+        lastPanSceneX = currentSceneX;
+        lastPanSceneY = currentSceneY;
+
+        panBy(deltaX, deltaY);
+
+        /*
+         * Prevent other drag handlers from interpreting the
+         * movement as an interaction with the maze.
+         */
+        event.consume();
+    }
+
+    // PAN FINISH
+
+    private void handlePanReleased(MouseEvent event) {
+
+        if (panning) {
+            event.consume();
+        }
+
+        panCandidate = false;
+        panning = false;
+
+        updatePanCursor();
+    }
+
+    // SUPPRESS CLICK AFTER A PAN
+
+    private void handlePanClick(MouseEvent event) {
+
+        if (!suppressNextClick) {
+            return;
+        }
+
+        suppressNextClick = false;
+
+        event.consume();
+    }
+
+    // PAN APPLICATION
+
+    private void panBy(double deltaX, double deltaY) {
+
+        if (!Double.isFinite(deltaX)
+                || !Double.isFinite(deltaY)) {
+
+            return;
+        }
+
+        setTranslateX(getTranslateX() + deltaX);
+        setTranslateY(getTranslateY() + deltaY);
+
+        constrainPan();
+    }
+
+    // --------------------------------------------------
+    // VIEWPORT DIMENSIONS
+    // --------------------------------------------------
+
+    /**
+     * Returns the width of the parent viewport.
+     *
+     * MazeCanvas is displayed inside the central workspace
+     * StackPane, which clips content outside its bounds.
+     */
+    private double getViewportWidth() {
+
+        if (getParent() == null) {
+            return Math.max(1.0, getWidth());
+        }
+
+        return Math.max(
+                1.0,
+                getParent().getLayoutBounds().getWidth()
+        );
+    }
+
+    /**
+     * Returns the height of the parent viewport.
+     */
+    private double getViewportHeight() {
+
+        if (getParent() == null) {
+            return Math.max(1.0, getHeight());
+        }
+
+        return Math.max(
+                1.0,
+                getParent().getLayoutBounds().getHeight()
+        );
+    }
+
+    // --------------------------------------------------
+    // PAN LIMITS
+    // --------------------------------------------------
+
+    /**
+     * Maximum horizontal displacement allowed before the
+     * scaled canvas would expose empty space.
+     *
+     * The canvas is centered by its StackPane parent.
+     */
+    private double getMaximumPanX() {
+
+        double scaledWidth = getWidth() * Math.abs(getScaleX());
+
+        return Math.max(
+                0.0,
+                (scaledWidth - getViewportWidth()) / 2.0
+        );
+    }
+
+    /**
+     * Maximum vertical displacement allowed before the
+     * scaled canvas would expose empty space.
+     */
+    private double getMaximumPanY() {
+
+        double scaledHeight = getHeight() * Math.abs(getScaleY());
+
+        return Math.max(
+                0.0,
+                (scaledHeight - getViewportHeight()) / 2.0
+        );
+    }
+
+    /**
+     * Returns whether at least one axis has enough overflow
+     * to make panning useful.
+     */
+    private boolean canPan() {
+
+        return getMaximumPanX() > PAN_EPSILON
+                || getMaximumPanY() > PAN_EPSILON;
+    }
+
+    /**
+     * Keeps the translated canvas within the viewport.
+     *
+     * Both axes are constrained independently. For example,
+     * a wide rectangular maze can be panned horizontally
+     * without permitting unnecessary vertical movement.
+     */
+    private void constrainPan() {
+
+        double maxX = getMaximumPanX();
+        double maxY = getMaximumPanY();
+
+        setTranslateX(
+                clamp(
+                        getTranslateX(),
+                        maxX
+                )
+        );
+
+        setTranslateY(
+                clamp(
+                        getTranslateY(),
+                        maxY
+                )
+        );
+    }
+
+    private static double clamp(double value, double limit) {
+
+        return Math.max(
+                -limit,
+                Math.min(limit, value)
+        );
+    }
+
+    // PAN CURSOR
+
+    private void updatePanCursor() {
+
+        if (panning) {
+            setCursor(Cursor.CLOSED_HAND);
+            return;
+        }
+
+        setCursor(
+                canPan()
+                        ? Cursor.OPEN_HAND
+                        : Cursor.DEFAULT
+        );
+    }
+
+    // --------------------------------------------------
+    // ZOOM
+    // --------------------------------------------------
+
+    /**
+     * Increases the viewport zoom.
+     */
+    public void zoomIn() {
+
+        setZoom(getScaleX() * ZOOM_STEP);
+    }
+
+    /**
+     * Decreases the viewport zoom.
+     */
+    public void zoomOut() {
+
+        setZoom(getScaleX() / ZOOM_STEP);
+    }
+
+    /**
+     * Returns the maze to its original fitted viewport.
+     *
+     * The base canvas dimensions are already calculated
+     * to fit the available workspace while preserving
+     * the topology's aspect ratio.
+     */
+    public void fitToView() {
+
+        resetZoom();
+    }
+
+    /**
+     * Resets both zoom and pan.
+     */
+    public void resetZoom() {
+
+        setScaleX(1.0);
+        setScaleY(1.0);
+
+        setTranslateX(0.0);
+        setTranslateY(0.0);
+
+        updatePanCursor();
+    }
+
+    /**
+     * Returns the current viewport zoom factor.
+     */
+    public double getZoomFactor() {
+
+        return getScaleX();
+    }
+
+    /**
+     * Applies a new viewport zoom factor.
+     *
+     * The Canvas rendering dimensions and maze geometry
+     * remain unchanged.
+     */
+    private void setZoom(double factor) {
+
+        if (!Double.isFinite(factor)) {
+            return;
+        }
+
+        double zoom = Math.max(
+                MIN_ZOOM,
+                Math.min(MAX_ZOOM, factor)
+        );
+
+        setScaleX(zoom);
+        setScaleY(zoom);
+
+        /*
+         * Keep the existing viewport position where possible.
+         * If the new zoom is too small to support the previous
+         * pan displacement, the displacement is reduced.
+         */
+        constrainPan();
+
+        updatePanCursor();
     }
 
     // --------------------------------------------------
@@ -208,6 +636,14 @@ public class MazeCanvas extends Canvas {
         this.grid = grid;
         gridObservable.set(grid);
 
+        /*
+         * A different grid starts with a clean viewport.
+         *
+         * This prevents a previously zoomed or panned maze
+         * from leaving a newly opened document partially hidden.
+         */
+        resetZoom();
+
         // A new grid invalidates temporary interaction state.
 
         highlightedCells = Collections.emptyList();
@@ -229,26 +665,6 @@ public class MazeCanvas extends Canvas {
 
     public ReadOnlyObjectProperty<MazeGrid> gridProperty() {
         return gridObservable.getReadOnlyProperty();
-    }
-
-    // ZOOM
-
-    public void zoomIn() {
-        setZoom(getScaleX() * 1.15);
-    }
-
-    public void zoomOut() {
-        setZoom(getScaleX() / 1.15);
-    }
-
-    public void fitToView() {
-        setZoom(1.0);
-    }
-
-    private void setZoom(double factor) {
-        double zoom = Math.max(0.25, Math.min(3.0, factor));
-        setScaleX(zoom);
-        setScaleY(zoom);
     }
 
     // --------------------------------------------------
@@ -373,6 +789,18 @@ public class MazeCanvas extends Canvas {
     // MOUSE INTERACTION
     // --------------------------------------------------
 
+    /**
+     * Finds a maze cell using coordinates in the Canvas's
+     * local coordinate system.
+     *
+     * JavaFX converts mouse event coordinates into the
+     * transformed Canvas's local coordinate system before
+     * delivering them to its mouse handlers.
+     *
+     * Therefore, existing handlers using event.getX()
+     * and event.getY() continue to work after zooming
+     * and panning.
+     */
     public Cell findCellAt(double x, double y) {
 
         if (renderer == null || grid == null
@@ -468,6 +896,15 @@ public class MazeCanvas extends Canvas {
     // CANVAS RESIZING
     // --------------------------------------------------
 
+    /**
+     * Resizes the underlying rendering surface.
+     *
+     * The application determines the new dimensions from
+     * the available central workspace and the maze topology.
+     *
+     * Existing zoom and pan are preserved where possible.
+     * Pan is clamped again because the viewport may have changed.
+     */
     public void resizeCanvas(double width, double height) {
 
         double newWidth = validDimension(width);
@@ -477,16 +914,28 @@ public class MazeCanvas extends Canvas {
                 Double.compare(getWidth(), newWidth) != 0
                         || Double.compare(getHeight(), newHeight) != 0;
 
-        if (!changed) {
-            return;
+        if (changed) {
+
+            /*
+             * Changing Canvas dimensions clears its contents.
+             * Update both dimensions before requesting a redraw.
+             */
+
+            setWidth(newWidth);
+            setHeight(newHeight);
         }
 
-        // Changing Canvas dimensions clears its contents.
-        // Only redraw after both dimensions have been updated.
+        /*
+         * This also runs when the Canvas dimensions remain unchanged.
+         * The parent viewport could still have grown or shrunk,
+         * changing the available panning range.
+         */
+        constrainPan();
 
-        setWidth(newWidth);
-        setHeight(newHeight);
+        updatePanCursor();
 
-        draw();
+        if (changed) {
+            draw();
+        }
     }
 }
