@@ -3,6 +3,12 @@ package com.greytimes.mazinstuff.controller;
 import com.greytimes.mazinstuff.document.MazeDocument;
 import com.greytimes.mazinstuff.gameplay.Player;
 
+import com.greytimes.mazinstuff.model.grid.Cell;
+import com.greytimes.mazinstuff.model.grid.MazeGrid;
+import com.greytimes.mazinstuff.model.topology.PolarCell;
+
+import com.greytimes.mazinstuff.view.rendering.MazeCanvas;
+
 import javafx.animation.Interpolator;
 import javafx.animation.KeyFrame;
 import javafx.animation.KeyValue;
@@ -21,14 +27,11 @@ import javafx.scene.input.KeyCode;
 
 import javafx.util.Duration;
 
-import com.greytimes.mazinstuff.model.grid.Cell;
-import com.greytimes.mazinstuff.model.grid.MazeGrid;
-import com.greytimes.mazinstuff.model.topology.PolarCell;
-
-import com.greytimes.mazinstuff.view.rendering.MazeCanvas;
-
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 
@@ -53,15 +56,27 @@ public final class MazeGameplayController {
 
     private final Dependencies dependencies;
 
-    // GAMEPLAY STATE
+    /*
+     * Gameplay state is kept separately for every open document.
+     *
+     * The Player itself is owned by MazeDocument. This class only
+     * owns temporary interaction state and JavaFX movement animations.
+     */
+    private final Map<UUID, GameplaySession> sessions =
+            new HashMap<>();
 
-    private Timeline movementTimeline;
+    private static final class GameplaySession {
 
-    private boolean isPlayMode = false;
-    private boolean isPlayerMoving = false;
-    private boolean customSelectionActive = false;
+        private boolean customSelectionActive;
 
-    private Cell customStartCell;
+        private Cell customStartCell;
+
+        private Timeline movementTimeline;
+
+        private DoubleProperty animatedX;
+
+        private DoubleProperty animatedY;
+    }
 
     // CONSTRUCTOR
 
@@ -104,21 +119,138 @@ public final class MazeGameplayController {
                 : document.getPlayer();
     }
 
-    private boolean isFogOfWarEnabled() {
+    private GameplaySession getSession(MazeDocument document) {
 
-        MazeDocument document = getActiveDocument();
+        if (document == null) {
+            return null;
+        }
 
-        return document != null
-                && document.isFogOfWarEnabled();
+        return sessions.computeIfAbsent(
+                document.getId(),
+                ignored -> new GameplaySession()
+        );
     }
 
-    private int getDocumentFogRadius() {
+    private boolean isActiveDocument(MazeDocument document) {
+        return document != null
+                && getActiveDocument() == document;
+    }
 
-        MazeDocument document = getActiveDocument();
+    private boolean isPlayerMoving(MazeDocument document) {
 
-        return document == null
-                ? 2
-                : document.getFogRadius();
+        GameplaySession session = getSession(document);
+
+        return session != null
+                && session.movementTimeline != null
+                && session.movementTimeline.getStatus()
+                != Timeline.Status.STOPPED;
+    }
+
+    // DOCUMENT ACTIVATION
+
+    /**
+     * Synchronizes the shared controls with the newly selected document.
+     *
+     * This method deliberately does not stop or reset a hidden document's
+     * player or movement animation.
+     */
+    public void activateDocument(MazeDocument document) {
+
+        if (document == null) {
+
+            dependencies.playModeToggle().setSelected(false);
+
+            dependencies.playModeToggle().setText(
+                    "Playable Mode: OFF"
+            );
+
+            dependencies.fogOfWarToggle().setSelected(false);
+
+            dependencies.fogOfWarToggle().setText(
+                    "Fog of War: OFF"
+            );
+
+            dependencies.mazeCanvas().setHighlightedCells(List.of());
+
+            dependencies.mazeCanvas().setHoveredCell(null);
+
+            dependencies.mazeCanvas().clearPlayerScreenPosition();
+
+            return;
+        }
+
+        GameplaySession session = getSession(document);
+
+        session.customSelectionActive =
+                document.isCustomSelectionPending();
+
+        dependencies.playModeToggle().setSelected(
+                document.isPlayModeEnabled()
+        );
+
+        dependencies.playModeToggle().setText(
+                document.isPlayModeEnabled()
+                        ? "Playable Mode: ON"
+                        : "Playable Mode: OFF"
+        );
+
+        dependencies.fogOfWarToggle().setSelected(
+                document.isFogOfWarEnabled()
+        );
+
+        dependencies.fogOfWarToggle().setText(
+                document.isFogOfWarEnabled()
+                        ? "Fog of War: ON"
+                        : "Fog of War: OFF"
+        );
+
+        dependencies.fogRadiusSlider().setMax(
+                Math.max(
+                        dependencies.fogRadiusSlider().getMax(),
+                        document.getFogRadius()
+                )
+        );
+
+        dependencies.fogRadiusSlider().setValue(
+                document.getFogRadius()
+        );
+
+        dependencies.mazeCanvas().setPlayerCell(
+                document.getPlayer().getCurrentCell()
+        );
+
+        dependencies.mazeCanvas().setFogOfWarActive(
+                document.isFogOfWarEnabled(),
+                document.getFogRadius()
+        );
+
+        /*
+         * If a geometric movement animation is still running,
+         * restore its current interpolated position. The animation
+         * continues from that point when this document is visible.
+         */
+        if (session.movementTimeline != null
+                && session.movementTimeline.getStatus()
+                != Timeline.Status.STOPPED
+                && session.animatedX != null
+                && session.animatedY != null) {
+
+            dependencies.mazeCanvas().setPlayerScreenPosition(
+                    session.animatedX.get(),
+                    session.animatedY.get()
+            );
+
+        } else {
+
+            dependencies.mazeCanvas().clearPlayerScreenPosition();
+        }
+
+        if (!isPlayerMoving(document)) {
+            refreshInteractionHints(document);
+        } else {
+            dependencies.mazeCanvas().setHighlightedCells(List.of());
+            dependencies.mazeCanvas().setHoveredCell(null);
+        }
     }
 
     // INITIALIZE EVENT HANDLERS
@@ -149,14 +281,17 @@ public final class MazeGameplayController {
                         return;
                     }
 
-                    int radius = Math.max(1, newValue.intValue());
+                    int radius = Math.max(
+                            1,
+                            newValue.intValue()
+                    );
 
                     document.setFogRadius(radius);
-                    document.markModified();
 
                     MazeGrid grid = document.getGrid();
 
-                    if (document.isFogOfWarEnabled() && grid != null) {
+                    if (document.isFogOfWarEnabled()
+                            && grid != null) {
 
                         document.getPlayer().updateDiscovery(
                                 grid,
@@ -169,6 +304,8 @@ public final class MazeGameplayController {
                                 radius
                         );
                     }
+
+                    dependencies.updateStatistics().accept(-1);
                 }
         );
     }
@@ -177,7 +314,8 @@ public final class MazeGameplayController {
 
     private void initializePlayableModeAction() {
 
-        ToggleButton toggle = dependencies.playModeToggle();
+        ToggleButton toggle =
+                dependencies.playModeToggle();
 
         toggle.setOnAction(event -> {
 
@@ -187,30 +325,31 @@ public final class MazeGameplayController {
 
                 toggle.setSelected(false);
 
-                isPlayMode = false;
-
                 return;
             }
 
-            isPlayMode = toggle.isSelected();
+            boolean enabled = toggle.isSelected();
 
             MazeGrid grid = document.getGrid();
 
-            Player player = document.getPlayer();
+            GameplaySession session = getSession(document);
 
-            if (isPlayMode) {
+            if (enabled) {
 
                 if (grid == null
                         || grid.getEntranceCell() == null
                         || grid.getExitCell() == null
-                        || customSelectionActive) {
+                        || session.customSelectionActive
+                        || document.isCustomSelectionPending()) {
 
                     toggle.setSelected(false);
 
-                    isPlayMode = false;
+                    document.setPlayModeEnabled(false);
 
                     return;
                 }
+
+                document.setPlayModeEnabled(true);
 
                 toggle.setText("Playable Mode: ON");
 
@@ -218,11 +357,13 @@ public final class MazeGameplayController {
 
             } else {
 
+                document.setPlayModeEnabled(false);
+
                 toggle.setText("Playable Mode: OFF");
 
-                stopMovementAnimation();
+                stopMovementAnimation(document);
 
-                player.reset();
+                document.getPlayer().reset();
 
                 dependencies.mazeCanvas().setPlayerCell(null);
 
@@ -246,7 +387,8 @@ public final class MazeGameplayController {
 
     private void initializeFogOfWarAction() {
 
-        ToggleButton toggle = dependencies.fogOfWarToggle();
+        ToggleButton toggle =
+                dependencies.fogOfWarToggle();
 
         toggle.setOnAction(event -> {
 
@@ -262,7 +404,6 @@ public final class MazeGameplayController {
             boolean active = toggle.isSelected();
 
             document.setFogOfWarEnabled(active);
-            document.markModified();
 
             int radius = document.getFogRadius();
 
@@ -280,7 +421,7 @@ public final class MazeGameplayController {
                         cell.discovered = false;
                     }
 
-                    if (isPlayMode
+                    if (document.isPlayModeEnabled()
                             && player.getCurrentCell() != null) {
 
                         player.updateDiscovery(
@@ -316,57 +457,68 @@ public final class MazeGameplayController {
 
     private void initializeKeyboardMovement() {
 
-        dependencies.scene().setOnKeyPressed(event -> {
+        dependencies.scene().addEventFilter(
+                javafx.scene.input.KeyEvent.KEY_PRESSED,
+                event -> {
 
-            MazeGrid grid = getActiveGrid();
+                    MazeDocument document = getActiveDocument();
 
-            Player player = getActivePlayer();
+                    if (document == null) {
+                        return;
+                    }
 
-            if (!isPlayMode
-                    || customSelectionActive
-                    || isPlayerMoving
-                    || grid == null
-                    || player == null
-                    || player.getCurrentCell() == null) {
+                    GameplaySession session =
+                            getSession(document);
 
-                return;
-            }
+                    MazeGrid grid = document.getGrid();
 
-            Cell current = player.getCurrentCell();
+                    Player player = document.getPlayer();
 
-            Cell target;
+                    if (!document.isPlayModeEnabled()
+                            || session.customSelectionActive
+                            || isPlayerMoving(document)
+                            || grid == null
+                            || player.getCurrentCell() == null) {
 
-            switch (grid.getTopology()) {
+                        return;
+                    }
 
-                case RECTANGULAR ->
-                        target = findRectangularKeyboardNeighbor(
-                                current,
-                                event.getCode()
-                        );
+                    Cell current = player.getCurrentCell();
 
-                case CIRCULAR ->
-                        target = findPolarKeyboardNeighbor(
-                                current,
-                                event.getCode()
-                        );
+                    Cell target;
 
-                case HEXAGONAL, TRIANGULAR ->
-                        target = findPolygonKeyboardNeighbor(
-                                current,
-                                event.getCode()
-                        );
+                    switch (grid.getTopology()) {
 
-                default ->
-                        target = null;
-            }
+                        case RECTANGULAR ->
+                                target = findRectangularKeyboardNeighbor(
+                                        current,
+                                        event.getCode()
+                                );
 
-            if (target != null) {
+                        case CIRCULAR ->
+                                target = findPolarKeyboardNeighbor(
+                                        current,
+                                        event.getCode()
+                                );
 
-                movePlayerTo(target);
+                        case HEXAGONAL, TRIANGULAR ->
+                                target = findPolygonKeyboardNeighbor(
+                                        current,
+                                        event.getCode()
+                                );
 
-                event.consume();
-            }
-        });
+                        default ->
+                                target = null;
+                    }
+
+                    if (target != null) {
+
+                        movePlayerTo(document, target);
+
+                        event.consume();
+                    }
+                }
+        );
     }
 
     // MOUSE INTERACTION
@@ -379,17 +531,26 @@ public final class MazeGameplayController {
 
         canvas.setOnMouseMoved(event -> {
 
-            MazeGrid grid = getActiveGrid();
+            MazeDocument document = getActiveDocument();
 
-            Player player = getActivePlayer();
+            if (document == null) {
+                canvas.setHoveredCell(null);
+                return;
+            }
 
-            if (customSelectionActive
-                    || !isPlayMode
-                    || isPlayerMoving
+            GameplaySession session =
+                    getSession(document);
+
+            MazeGrid grid = document.getGrid();
+
+            Player player = document.getPlayer();
+
+            if (session.customSelectionActive
+                    || !document.isPlayModeEnabled()
+                    || isPlayerMoving(document)
                     || grid == null
-                    || player == null
-                    || !grid.isGeometric()
-                    || player.getCurrentCell() == null) {
+                    || player.getCurrentCell() == null
+                    || !grid.isGeometric()) {
 
                 canvas.setHoveredCell(null);
 
@@ -404,7 +565,9 @@ public final class MazeGameplayController {
             boolean legal = hovered != null
                     && player.getCurrentCell().isPassageOpenTo(hovered);
 
-            canvas.setHoveredCell(legal ? hovered : null);
+            canvas.setHoveredCell(
+                    legal ? hovered : null
+            );
         });
 
         // MOUSE EXIT
@@ -417,15 +580,26 @@ public final class MazeGameplayController {
 
         canvas.setOnMouseClicked(event -> {
 
-            MazeGrid grid = getActiveGrid();
+            MazeDocument document = getActiveDocument();
 
-            Player player = getActivePlayer();
+            if (document == null) {
+                return;
+            }
 
-            if (customSelectionActive) {
+            GameplaySession session =
+                    getSession(document);
 
-                if (!isPlayerMoving) {
+            MazeGrid grid = document.getGrid();
+
+            Player player = document.getPlayer();
+
+            if (session.customSelectionActive) {
+
+                if (!isPlayerMoving(document)) {
 
                     handleCustomSelectionClick(
+                            document,
+                            session,
                             event.getX(),
                             event.getY()
                     );
@@ -436,12 +610,11 @@ public final class MazeGameplayController {
                 return;
             }
 
-            if (!isPlayMode
-                    || isPlayerMoving
+            if (!document.isPlayModeEnabled()
+                    || isPlayerMoving(document)
                     || grid == null
-                    || player == null
-                    || !grid.isGeometric()
-                    || player.getCurrentCell() == null) {
+                    || player.getCurrentCell() == null
+                    || !grid.isGeometric()) {
 
                 return;
             }
@@ -454,7 +627,7 @@ public final class MazeGameplayController {
             if (clicked != null
                     && player.getCurrentCell().isPassageOpenTo(clicked)) {
 
-                movePlayerTo(clicked);
+                movePlayerTo(document, clicked);
 
                 event.consume();
             }
@@ -463,29 +636,74 @@ public final class MazeGameplayController {
 
     // CUSTOM ENTRANCE / EXIT SELECTION
 
+    /**
+     * Compatibility method used by MazeGenerationController.
+     * It changes the custom-selection state of the active document.
+     */
     public void setCustomSelectionActive(boolean active) {
 
-        customSelectionActive = active;
+        MazeDocument document = getActiveDocument();
+
+        if (document != null) {
+            setCustomSelectionActive(document, active);
+        }
+    }
+
+    /**
+     * Sets custom-selection state for a particular document.
+     */
+    public void setCustomSelectionActive(
+            MazeDocument document,
+            boolean active
+    ) {
+
+        if (document == null) {
+            return;
+        }
+
+        GameplaySession session = getSession(document);
+
+        session.customSelectionActive = active;
 
         if (!active) {
-            customStartCell = null;
+            session.customStartCell = null;
+        }
+
+        document.setCustomSelectionPending(active);
+
+        if (isActiveDocument(document)) {
+
+            dependencies.mazeCanvas().setHoveredCell(null);
+
+            if (!active) {
+                dependencies.mazeCanvas().setHighlightedCells(List.of());
+            }
         }
     }
 
     public boolean isCustomSelectionActive() {
-        return customSelectionActive;
+
+        MazeDocument document = getActiveDocument();
+
+        if (document == null) {
+            return false;
+        }
+
+        return getSession(document).customSelectionActive;
     }
 
     private void handleCustomSelectionClick(
+            MazeDocument document,
+            GameplaySession session,
             double mouseX,
             double mouseY
     ) {
 
-        MazeGrid grid = getActiveGrid();
+        MazeGrid grid = document.getGrid();
 
         MazeCanvas canvas = dependencies.mazeCanvas();
 
-        if (!customSelectionActive || grid == null) {
+        if (!session.customSelectionActive || grid == null) {
             return;
         }
 
@@ -500,13 +718,15 @@ public final class MazeGameplayController {
 
         // FIRST CLICK: SELECT START
 
-        if (customStartCell == null) {
+        if (session.customStartCell == null) {
 
-            customStartCell = clickedCell;
+            session.customStartCell = clickedCell;
 
-            grid.setCustomEntrancePreview(customStartCell);
+            grid.setCustomEntrancePreview(
+                    session.customStartCell
+            );
 
-            clearSolution();
+            clearSolution(document);
 
             canvas.draw();
 
@@ -521,7 +741,7 @@ public final class MazeGameplayController {
 
         // SECOND CLICK: SELECT END
 
-        if (clickedCell == customStartCell) {
+        if (clickedCell == session.customStartCell) {
 
             dependencies.openingStatusLabel().setText(
                     "Choose a different cell for END."
@@ -530,7 +750,7 @@ public final class MazeGameplayController {
             return;
         }
 
-        Cell selectedStart = customStartCell;
+        Cell selectedStart = session.customStartCell;
 
         Cell selectedEnd = clickedCell;
 
@@ -539,15 +759,13 @@ public final class MazeGameplayController {
                 selectedEnd
         );
 
-        MazeDocument document = getActiveDocument();
+        document.markModified();
 
-        if (document != null) {
-            document.markModified();
-        }
+        session.customStartCell = null;
 
-        customStartCell = null;
+        session.customSelectionActive = false;
 
-        customSelectionActive = false;
+        document.setCustomSelectionPending(false);
 
         dependencies.openingStatusLabel().setText(
                 "Custom START and END configured successfully."
@@ -557,7 +775,7 @@ public final class MazeGameplayController {
 
         // UPDATE SOLUTION
 
-        if (dependencies.showSolutionToggle().isSelected()) {
+        if (document.isSolutionVisible()) {
 
             dependencies.solveAndDisplayPath().run();
 
@@ -568,23 +786,26 @@ public final class MazeGameplayController {
 
         // SPAWN PLAYER IF PLAY MODE IS ACTIVE
 
-        if (isPlayMode) {
+        if (document.isPlayModeEnabled()) {
             spawnPlayerForCurrentMaze();
         }
     }
 
-    /**
-     * Clears the solution from both the document and its canvas view.
-     */
-    private void clearSolution() {
+    // SOLUTION MANAGEMENT
 
-        MazeDocument document = getActiveDocument();
+    private void clearSolution(MazeDocument document) {
 
-        if (document != null) {
-            document.setSolutionPath(null);
+        if (document == null) {
+            return;
         }
 
-        dependencies.mazeCanvas().setSolvedPath(null);
+        document.setSolutionPath(null);
+
+        document.setSolutionVisible(false);
+
+        if (isActiveDocument(document)) {
+            dependencies.mazeCanvas().setSolvedPath(null);
+        }
     }
 
     // PLAYER SPAWN
@@ -602,7 +823,6 @@ public final class MazeGameplayController {
         if (grid == null
                 || grid.getEntranceCell() == null
                 || grid.getExitCell() == null) {
-
             return;
         }
 
@@ -627,23 +847,31 @@ public final class MazeGameplayController {
                 document.getFogRadius()
         );
 
-        refreshInteractionHints();
+        refreshInteractionHints(document);
     }
 
     // INTERACTION HINTS
 
-    private void refreshInteractionHints() {
+    private void refreshInteractionHints(MazeDocument document) {
 
-        MazeGrid grid = getActiveGrid();
+        if (document == null || !isActiveDocument(document)) {
+            return;
+        }
+
+        GameplaySession session = getSession(document);
+
+        MazeGrid grid = document.getGrid();
 
         MazeCanvas canvas = dependencies.mazeCanvas();
 
-        Player player = getActivePlayer();
+        Player player = document.getPlayer();
 
         if (grid != null
                 && player != null
                 && grid.isGeometric()
-                && isPlayMode
+                && document.isPlayModeEnabled()
+                && !session.customSelectionActive
+                && !isPlayerMoving(document)
                 && player.getCurrentCell() != null) {
 
             canvas.setHighlightedCells(
@@ -660,18 +888,138 @@ public final class MazeGameplayController {
 
     // STOP MOVEMENT ANIMATION
 
+    /**
+     * Stops movement for the active document only.
+     */
     public void stopMovementAnimation() {
+        stopMovementAnimation(getActiveDocument());
+    }
 
-        if (movementTimeline != null) {
+    /**
+     * Stops movement for a specific document only.
+     */
+    public void stopMovementAnimation(MazeDocument document) {
 
-            movementTimeline.stop();
-
-            movementTimeline = null;
+        if (document == null) {
+            return;
         }
 
-        isPlayerMoving = false;
+        GameplaySession session = getSession(document);
 
-        dependencies.mazeCanvas().clearPlayerScreenPosition();
+        if (session.movementTimeline != null) {
+
+            session.movementTimeline.stop();
+
+            session.movementTimeline = null;
+        }
+
+        session.animatedX = null;
+
+        session.animatedY = null;
+
+        if (isActiveDocument(document)) {
+
+            MazeCanvas canvas = dependencies.mazeCanvas();
+
+            canvas.clearPlayerScreenPosition();
+
+            canvas.setPlayerCell(
+                    document.getPlayer().getCurrentCell()
+            );
+
+            refreshInteractionHints(document);
+        }
+    }
+
+    /**
+     * Releases movement and interaction resources when a tab closes.
+     */
+    public void closeDocument(MazeDocument document) {
+
+        if (document == null) {
+            return;
+        }
+
+        GameplaySession session =
+                sessions.remove(document.getId());
+
+        if (session != null
+                && session.movementTimeline != null) {
+
+            session.movementTimeline.stop();
+
+            session.movementTimeline = null;
+        }
+
+        if (isActiveDocument(document)) {
+            dependencies.mazeCanvas().clearPlayerScreenPosition();
+            dependencies.mazeCanvas().setHighlightedCells(List.of());
+            dependencies.mazeCanvas().setHoveredCell(null);
+        }
+    }
+
+    /**
+     * Kept for compatibility with any older caller.
+     *
+     * Tab switching must not reset or stop another document's gameplay.
+     */
+    public void deactivateForDocumentSwitch() {
+        // Intentionally does not stop document-owned movement.
+    }
+
+    /**
+     * Resets the active document before replacing its grid.
+     *
+     * Normal .maze opening now creates a new document, so this is
+     * retained for explicit replacement workflows.
+     */
+    public void resetForDocumentChange() {
+
+        MazeDocument document = getActiveDocument();
+
+        if (document == null) {
+            return;
+        }
+
+        stopMovementAnimation(document);
+
+        document.setPlayModeEnabled(false);
+
+        document.getPlayer().reset();
+
+        document.setCustomSelectionPending(false);
+
+        GameplaySession session = getSession(document);
+
+        session.customSelectionActive = false;
+
+        session.customStartCell = null;
+
+        MazeCanvas canvas = dependencies.mazeCanvas();
+
+        canvas.setPlayerCell(null);
+
+        canvas.setHighlightedCells(List.of());
+
+        canvas.setHoveredCell(null);
+
+        canvas.clearPlayerScreenPosition();
+
+        canvas.setSolvedPath(null);
+
+        canvas.setCurrentHead(null);
+
+        dependencies.playModeToggle().setSelected(false);
+
+        dependencies.playModeToggle().setText(
+                "Playable Mode: OFF"
+        );
+
+        dependencies.showSolutionToggle().setSelected(false);
+
+        dependencies.showSolutionToggle().setText(
+                "Show Solution"
+        );
     }
 
     // RECTANGULAR KEYBOARD MOVEMENT
@@ -706,9 +1054,11 @@ public final class MazeGameplayController {
 
         for (Cell neighbor : current.getOpenNeighbors()) {
 
-            double ndx = neighbor.getScreenX() - current.getScreenX();
+            double ndx =
+                    neighbor.getScreenX() - current.getScreenX();
 
-            double ndy = neighbor.getScreenY() - current.getScreenY();
+            double ndy =
+                    neighbor.getScreenY() - current.getScreenY();
 
             double alignment = ndx * dx + ndy * dy;
 
@@ -917,9 +1267,11 @@ public final class MazeGameplayController {
 
         for (Cell neighbor : current.getOpenNeighbors()) {
 
-            double ndx = neighbor.getScreenX() - current.getScreenX();
+            double ndx =
+                    neighbor.getScreenX() - current.getScreenX();
 
-            double ndy = neighbor.getScreenY() - current.getScreenY();
+            double ndy =
+                    neighbor.getScreenY() - current.getScreenY();
 
             double magnitude = Math.hypot(ndx, ndy);
 
@@ -953,75 +1305,14 @@ public final class MazeGameplayController {
         );
     }
 
-    /**
-     * Stops temporary gameplay activity before changing tabs.
-     *
-     * Unlike resetForDocumentChange(), this method deliberately
-     * does not reset the document's Player. The player's current
-     * cell and step count therefore remain associated with its
-     * own MazeDocument.
-     */
-    public void deactivateForDocumentSwitch() {
-
-        stopMovementAnimation();
-
-        isPlayMode = false;
-        isPlayerMoving = false;
-        customSelectionActive = false;
-        customStartCell = null;
-
-        dependencies.playModeToggle().setSelected(false);
-        dependencies.playModeToggle().setText("Playable Mode: OFF");
-
-        dependencies.mazeCanvas().setHighlightedCells(List.of());
-        dependencies.mazeCanvas().setHoveredCell(null);
-    }
-
-    /**
-     * Resets temporary gameplay state before replacing the active
-     * document's grid, for example when loading a maze into the
-     * same document.
-     *
-     * Document-owned fog settings are preserved.
-     */
-    public void resetForDocumentChange() {
-
-        stopMovementAnimation();
-
-        isPlayMode = false;
-        isPlayerMoving = false;
-        customSelectionActive = false;
-        customStartCell = null;
-
-        MazeDocument document = getActiveDocument();
-
-        if (document != null) {
-            document.getPlayer().reset();
-        }
-
-        MazeCanvas canvas = dependencies.mazeCanvas();
-
-        canvas.setPlayerCell(null);
-        canvas.setHighlightedCells(List.of());
-        canvas.setHoveredCell(null);
-        canvas.clearPlayerScreenPosition();
-        canvas.setSolvedPath(null);
-        canvas.setCurrentHead(null);
-
-        dependencies.playModeToggle().setSelected(false);
-        dependencies.playModeToggle().setText("Playable Mode: OFF");
-
-        dependencies.showSolutionToggle().setSelected(false);
-        dependencies.showSolutionToggle().setText("Show Solution");
-    }
-
     // PLAYER MOVEMENT
 
-    private void movePlayerTo(Cell target) {
+    private void movePlayerTo(
+            MazeDocument document,
+            Cell target
+    ) {
 
-        MazeDocument document = getActiveDocument();
-
-        if (document == null) {
+        if (document == null || target == null) {
             return;
         }
 
@@ -1029,16 +1320,13 @@ public final class MazeGameplayController {
 
         Player player = document.getPlayer();
 
+        GameplaySession session = getSession(document);
+
         MazeCanvas canvas = dependencies.mazeCanvas();
 
-        boolean fogActive = document.isFogOfWarEnabled();
-
-        int fogRadius = document.getFogRadius();
-
-        if (!isPlayMode
-                || isPlayerMoving
+        if (!document.isPlayModeEnabled()
+                || isPlayerMoving(document)
                 || grid == null
-                || target == null
                 || player.getCurrentCell() == null
                 || !player.getCurrentCell().isPassageOpenTo(target)) {
 
@@ -1046,6 +1334,10 @@ public final class MazeGameplayController {
         }
 
         Cell from = player.getCurrentCell();
+
+        boolean fogActive = document.isFogOfWarEnabled();
+
+        int fogRadius = document.getFogRadius();
 
         // RECTANGULAR MOVEMENT
 
@@ -1059,17 +1351,22 @@ public final class MazeGameplayController {
                         fogRadius
                 );
 
-                canvas.setPlayerCell(
-                        player.getCurrentCell()
-                );
+                if (isActiveDocument(document)) {
 
-                canvas.setFogOfWarActive(
-                        fogActive,
-                        fogRadius
-                );
+                    canvas.setPlayerCell(
+                            player.getCurrentCell()
+                    );
+
+                    canvas.setFogOfWarActive(
+                            fogActive,
+                            fogRadius
+                    );
+
+                    refreshInteractionHints(document);
+                }
 
                 if (player.getCurrentCell().isExit) {
-                    showVictory();
+                    showVictory(document);
                 }
             }
 
@@ -1078,28 +1375,21 @@ public final class MazeGameplayController {
 
         // GEOMETRIC MOVEMENT
 
-        if (movementTimeline != null) {
-            movementTimeline.stop();
-        }
-
-        isPlayerMoving = true;
-
         DoubleProperty animatedX =
                 new SimpleDoubleProperty(from.getScreenX());
 
         DoubleProperty animatedY =
                 new SimpleDoubleProperty(from.getScreenY());
 
-        canvas.setPlayerScreenPosition(
-                from.getScreenX(),
-                from.getScreenY()
-        );
+        session.animatedX = animatedX;
+
+        session.animatedY = animatedY;
 
         if (!player.moveToCell(target)) {
 
-            isPlayerMoving = false;
+            session.animatedX = null;
 
-            canvas.clearPlayerScreenPosition();
+            session.animatedY = null;
 
             return;
         }
@@ -1110,32 +1400,50 @@ public final class MazeGameplayController {
                 fogRadius
         );
 
-        canvas.setPlayerCell(target);
+        if (isActiveDocument(document)) {
 
-        canvas.setFogOfWarActive(
-                fogActive,
-                fogRadius
-        );
+            canvas.setPlayerScreenPosition(
+                    from.getScreenX(),
+                    from.getScreenY()
+            );
+
+            canvas.setPlayerCell(target);
+
+            canvas.setFogOfWarActive(
+                    fogActive,
+                    fogRadius
+            );
+        }
 
         // ANIMATED POSITION
 
         animatedX.addListener(
-                (obs, oldValue, newValue) ->
+                (obs, oldValue, newValue) -> {
+
+                    if (isActiveDocument(document)) {
+
                         canvas.setPlayerScreenPosition(
                                 newValue.doubleValue(),
                                 animatedY.get()
-                        )
+                        );
+                    }
+                }
         );
 
         animatedY.addListener(
-                (obs, oldValue, newValue) ->
+                (obs, oldValue, newValue) -> {
+
+                    if (isActiveDocument(document)) {
+
                         canvas.setPlayerScreenPosition(
                                 animatedX.get(),
                                 newValue.doubleValue()
-                        )
+                        );
+                    }
+                }
         );
 
-        movementTimeline = new Timeline(
+        Timeline timeline = new Timeline(
                 new KeyFrame(
                         Duration.millis(PLAYER_MOVE_MILLIS),
 
@@ -1153,41 +1461,53 @@ public final class MazeGameplayController {
                 )
         );
 
+        session.movementTimeline = timeline;
+
         // MOVEMENT FINISHED
 
-        movementTimeline.setOnFinished(event -> {
+        timeline.setOnFinished(event -> {
 
-            canvas.clearPlayerScreenPosition();
+            session.movementTimeline = null;
 
-            isPlayerMoving = false;
+            session.animatedX = null;
 
-            // Do not update another document if this animation
-            // somehow completes after the active document changed.
+            session.animatedY = null;
 
-            if (getActiveDocument() != document) {
+            if (!isActiveDocument(document)) {
+
+                if (player.getCurrentCell() != null
+                        && player.getCurrentCell().isExit) {
+                    showVictory(document);
+                }
+
                 return;
             }
 
-            refreshInteractionHints();
+            canvas.clearPlayerScreenPosition();
+
+            canvas.setPlayerCell(
+                    player.getCurrentCell()
+            );
+
+            refreshInteractionHints(document);
 
             canvas.setFogOfWarActive(
                     document.isFogOfWarEnabled(),
                     document.getFogRadius()
             );
 
-            if (player.getCurrentCell().isExit) {
-                showVictory();
+            if (player.getCurrentCell() != null
+                    && player.getCurrentCell().isExit) {
+                showVictory(document);
             }
         });
 
-        movementTimeline.play();
+        timeline.play();
     }
 
     // VICTORY
 
-    private void showVictory() {
-
-        MazeDocument document = getActiveDocument();
+    private void showVictory(MazeDocument document) {
 
         if (document == null) {
             return;
@@ -1195,41 +1515,17 @@ public final class MazeGameplayController {
 
         Player player = document.getPlayer();
 
-        MazeCanvas canvas = dependencies.mazeCanvas();
-
-        ToggleButton playToggle = dependencies.playModeToggle();
-
-        ToggleButton fogToggle = dependencies.fogOfWarToggle();
+        MazeGrid grid = document.getGrid();
 
         int completedSteps = player.getSteps();
 
-        int fogRadius = document.getFogRadius();
+        boolean wasActive = isActiveDocument(document);
 
-        // RESET GAMEPLAY STATE
+        // COMPLETE THE DOCUMENT'S GAMEPLAY STATE
 
-        isPlayMode = false;
-
-        isPlayerMoving = false;
-
-        playToggle.setSelected(false);
-
-        playToggle.setText("Playable Mode: OFF");
-
-        // DISABLE FOG OF WAR
+        document.setPlayModeEnabled(false);
 
         document.setFogOfWarEnabled(false);
-        document.markModified();
-
-        if (fogToggle != null) {
-
-            fogToggle.setSelected(false);
-
-            fogToggle.setText("Fog of War: OFF");
-        }
-
-        // REVEAL ALL CELLS
-
-        MazeGrid grid = document.getGrid();
 
         if (grid != null) {
 
@@ -1238,18 +1534,53 @@ public final class MazeGameplayController {
             }
         }
 
-        // STOP MOVEMENT
+        GameplaySession session = getSession(document);
 
-        if (movementTimeline != null) {
+        if (session.movementTimeline != null) {
 
-            movementTimeline.stop();
+            session.movementTimeline.stop();
 
-            movementTimeline = null;
+            session.movementTimeline = null;
         }
+
+        session.animatedX = null;
+
+        session.animatedY = null;
+
+        player.reset();
+
+        if (!wasActive) {
+            return;
+        }
+
+        // UPDATE ACTIVE UI
+
+        MazeCanvas canvas = dependencies.mazeCanvas();
+
+        dependencies.playModeToggle().setSelected(false);
+
+        dependencies.playModeToggle().setText(
+                "Playable Mode: OFF"
+        );
+
+        dependencies.fogOfWarToggle().setSelected(false);
+
+        dependencies.fogOfWarToggle().setText(
+                "Fog of War: OFF"
+        );
+
+        canvas.setPlayerCell(null);
+
+        canvas.clearPlayerScreenPosition();
 
         canvas.setHighlightedCells(List.of());
 
         canvas.setHoveredCell(null);
+
+        canvas.setFogOfWarActive(
+                false,
+                document.getFogRadius()
+        );
 
         // VICTORY DIALOG
 
@@ -1268,40 +1599,37 @@ public final class MazeGameplayController {
 
         alert.setResizable(false);
 
-        alert.setOnHidden(event -> {
-
-            player.reset();
-
-            // Only update the canvas when the same document
-            // is still active.
-
-            if (getActiveDocument() == document) {
-                canvas.setPlayerCell(null);
-                canvas.clearPlayerScreenPosition();
-                canvas.setHighlightedCells(List.of());
-                canvas.setHoveredCell(null);
-                canvas.setFogOfWarActive(false, fogRadius);
-            }
-        });
-
         alert.show();
     }
 
     // STATE ACCESS
 
     public boolean isPlayModeActive() {
-        return isPlayMode;
+
+        MazeDocument document = getActiveDocument();
+
+        return document != null
+                && document.isPlayModeEnabled();
     }
 
     public boolean isFogOfWarActive() {
-        return isFogOfWarEnabled();
+
+        MazeDocument document = getActiveDocument();
+
+        return document != null
+                && document.isFogOfWarEnabled();
     }
 
     public boolean isPlayerMoving() {
-        return isPlayerMoving;
+        return isPlayerMoving(getActiveDocument());
     }
 
     public int getFogRadius() {
-        return getDocumentFogRadius();
+
+        MazeDocument document = getActiveDocument();
+
+        return document == null
+                ? 2
+                : document.getFogRadius();
     }
 }

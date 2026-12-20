@@ -2,21 +2,11 @@ package com.greytimes.mazinstuff.controller;
 
 import com.greytimes.mazinstuff.document.MazeDocument;
 import com.greytimes.mazinstuff.document.MazeGenerationSettings;
+
 import com.greytimes.mazinstuff.generator.*;
 
-import javafx.animation.KeyFrame;
-import javafx.animation.Timeline;
-import javafx.scene.Scene;
-import javafx.scene.control.ComboBox;
-import javafx.scene.control.Label;
-import javafx.scene.control.TextField;
-import javafx.scene.control.ToggleButton;
-import javafx.util.Duration;
-import javafx.beans.property.ReadOnlyBooleanProperty;
-import javafx.beans.property.ReadOnlyBooleanWrapper;
-
-import com.greytimes.mazinstuff.model.grid.Cell;
 import com.greytimes.mazinstuff.model.configuration.EntranceExitMode;
+import com.greytimes.mazinstuff.model.grid.Cell;
 import com.greytimes.mazinstuff.model.grid.MazeGrid;
 import com.greytimes.mazinstuff.model.topology.TopologyType;
 
@@ -31,9 +21,26 @@ import com.greytimes.mazinstuff.view.rendering.MazeCanvas;
 import com.greytimes.mazinstuff.view.rendering.RectangularRenderer;
 import com.greytimes.mazinstuff.view.rendering.TriangularRenderer;
 
+import javafx.animation.KeyFrame;
+import javafx.animation.Timeline;
+
+import javafx.beans.property.ReadOnlyBooleanProperty;
+import javafx.beans.property.ReadOnlyBooleanWrapper;
+
+import javafx.scene.Scene;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Label;
+import javafx.scene.control.TextField;
+import javafx.scene.control.ToggleButton;
+
+import javafx.util.Duration;
+
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
+import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -52,7 +59,7 @@ public final class MazeGenerationController {
     private static final double MIN_ANIMATION_DELAY_MS = 1.0;
     private static final double DEFAULT_ANIMATION_DELAY_MS = 30.0;
 
-    private Timeline animationTimeline;
+    // ACTIVE DOCUMENT PROPERTIES
 
     private final ReadOnlyBooleanWrapper generationRunning =
             new ReadOnlyBooleanWrapper(false);
@@ -60,7 +67,14 @@ public final class MazeGenerationController {
     private final ReadOnlyBooleanWrapper generationPaused =
             new ReadOnlyBooleanWrapper(false);
 
+    // ONE TASK PER DOCUMENT
+
+    private final Map<UUID, GenerationTask> generationTasks =
+            new HashMap<>();
+
     private final Dependencies dependencies;
+
+    private MazeDocument displayedDocument;
 
     // DEPENDENCIES
 
@@ -80,6 +94,38 @@ public final class MazeGenerationController {
             IntConsumer updateStatistics
     ) { }
 
+    /**
+     * Mutable state belonging to one document's generation operation.
+     */
+    private static final class GenerationTask {
+
+        private final MazeDocument document;
+        private final MazeGrid grid;
+        private final MazeGenerator generator;
+        private final Random seededRandom;
+
+        private final double complexityFactor;
+        private final EntranceExitMode openingMode;
+
+        private Timeline timeline;
+
+        private GenerationTask(
+                MazeDocument document,
+                MazeGrid grid,
+                MazeGenerator generator,
+                Random seededRandom,
+                double complexityFactor,
+                EntranceExitMode openingMode
+        ) {
+            this.document = document;
+            this.grid = grid;
+            this.generator = generator;
+            this.seededRandom = seededRandom;
+            this.complexityFactor = complexityFactor;
+            this.openingMode = openingMode;
+        }
+    }
+
     // CONSTRUCTOR
 
     public MazeGenerationController(Dependencies dependencies) {
@@ -95,6 +141,8 @@ public final class MazeGenerationController {
         );
     }
 
+    // ACTIVE DOCUMENT STATE
+
     public ReadOnlyBooleanProperty generationRunningProperty() {
         return generationRunning.getReadOnlyProperty();
     }
@@ -107,49 +155,184 @@ public final class MazeGenerationController {
         return generationRunning.get();
     }
 
-    public void pauseGeneration() {
-        if (animationTimeline != null &&
-                animationTimeline.getStatus() == Timeline.Status.RUNNING) {
-            animationTimeline.pause();
-            generationPaused.set(true);
-        }
+    /**
+     * Call whenever the selected tab changes.
+     *
+     * The generation task itself is not stopped or paused. Only the
+     * toolbar and active-document controls are synchronized.
+     */
+    public void activateDocument(MazeDocument document) {
+
+        displayedDocument = document;
+
+        generationRunning.set(
+                document != null && document.isGenerationRunning()
+        );
+
+        generationPaused.set(
+                document != null && document.isGenerationPaused()
+        );
+
+        dependencies.entranceExitModeCombo().setDisable(
+                document != null && document.isGenerationRunning()
+        );
     }
-
-    public void resumeGeneration() {
-        if (animationTimeline != null &&
-                animationTimeline.getStatus() == Timeline.Status.PAUSED) {
-            animationTimeline.play();
-            generationPaused.set(false);
-        }
-    }
-
-    public void stopGeneration() {
-        if (animationTimeline == null) return;
-
-        stopActiveTimeline();
-        dependencies.entranceExitModeCombo().setDisable(false);
-        dependencies.updateCustomSelection().accept(false);
-        dependencies.mazeCanvas().setCurrentHead(null);
-        dependencies.updateStatistics().accept(-1);
-        dependencies.openingStatusLabel().setText("Generation stopped.");
-    }
-
-    // ACTIVE DOCUMENT ACCESS
 
     private MazeDocument getActiveDocument() {
         return dependencies.documentSupplier().get();
     }
 
-    /**
-     * Returns whether the supplied document is still the active document.
-     *
-     * Generation animations are tied to the document that started them.
-     * This prevents an obsolete animation from drawing into another
-     * document's canvas.
-     */
     private boolean isActiveDocument(MazeDocument document) {
         return document != null
                 && getActiveDocument() == document;
+    }
+
+    // PAUSE / RESUME / STOP
+
+    public void pauseGeneration() {
+
+        MazeDocument document = getActiveDocument();
+
+        if (document == null) {
+            return;
+        }
+
+        GenerationTask task =
+                generationTasks.get(document.getId());
+
+        if (task == null
+                || task.timeline == null
+                || task.timeline.getStatus() != Timeline.Status.RUNNING) {
+            return;
+        }
+
+        task.timeline.pause();
+
+        document.setGenerationPaused(true);
+
+        document.setGenerationStatus("Generation paused.");
+
+        updateActiveProperties(document);
+    }
+
+    public void resumeGeneration() {
+
+        MazeDocument document = getActiveDocument();
+
+        if (document == null) {
+            return;
+        }
+
+        GenerationTask task =
+                generationTasks.get(document.getId());
+
+        if (task == null
+                || task.timeline == null
+                || task.timeline.getStatus() != Timeline.Status.PAUSED) {
+            return;
+        }
+
+        task.timeline.play();
+
+        document.setGenerationPaused(false);
+
+        document.setGenerationStatus("Generating maze...");
+
+        updateActiveProperties(document);
+    }
+
+    public void stopGeneration() {
+
+        MazeDocument document = getActiveDocument();
+
+        if (document == null) {
+            return;
+        }
+
+        stopGeneration(document, "Generation stopped.");
+    }
+
+    /**
+     * Stops only the supplied document's generation task.
+     */
+    public void stopGeneration(
+            MazeDocument document,
+            String status
+    ) {
+
+        if (document == null) {
+            return;
+        }
+
+        GenerationTask task =
+                generationTasks.remove(document.getId());
+
+        if (task != null && task.timeline != null) {
+            task.timeline.stop();
+        }
+
+        document.setGenerationRunning(false);
+        document.setGenerationPaused(false);
+        document.setGenerationHead(null);
+        document.setGenerationStatus(status);
+
+        if (!isActiveDocument(document)) {
+            return;
+        }
+
+        dependencies.entranceExitModeCombo().setDisable(false);
+
+        dependencies.updateCustomSelection().accept(false);
+
+        dependencies.mazeCanvas().setCurrentHead(null);
+
+        dependencies.updateStatistics().accept(-1);
+
+        dependencies.openingStatusLabel().setText(status);
+
+        updateActiveProperties(document);
+    }
+
+    /**
+     * Releases only the resources owned by the closing document.
+     */
+    public void closeDocument(MazeDocument document) {
+
+        if (document == null) {
+            return;
+        }
+
+        GenerationTask task =
+                generationTasks.remove(document.getId());
+
+        if (task != null && task.timeline != null) {
+            task.timeline.stop();
+        }
+
+        document.setGenerationRunning(false);
+        document.setGenerationPaused(false);
+        document.setGenerationHead(null);
+        document.setGenerationStatus("Generation stopped.");
+
+        if (isActiveDocument(document)) {
+            dependencies.mazeCanvas().setCurrentHead(null);
+            updateActiveProperties(document);
+        }
+    }
+
+    private void updateActiveProperties(MazeDocument document) {
+
+        if (!isActiveDocument(document)) {
+            return;
+        }
+
+        generationRunning.set(
+                document.isGenerationRunning()
+        );
+
+        generationPaused.set(
+                document.isGenerationPaused()
+        );
     }
 
     // GENERATE MAZE
@@ -165,7 +348,10 @@ public final class MazeGenerationController {
         MazeDocument document = getActiveDocument();
 
         if (document == null) {
-            LOGGER.warning("Cannot generate a maze without an active document.");
+
+            LOGGER.warning(
+                    "Cannot generate a maze without an active document."
+            );
 
             dependencies.openingStatusLabel().setText(
                     "Generation failed: no active maze document."
@@ -185,8 +371,6 @@ public final class MazeGenerationController {
         // VALIDATE INPUT
 
         if (width <= 0 || height <= 0) {
-
-            LOGGER.warning("Invalid maze dimensions.");
 
             dependencies.openingStatusLabel().setText(
                     "Generation failed: invalid maze dimensions."
@@ -209,25 +393,41 @@ public final class MazeGenerationController {
             return;
         }
 
-        // STOP PREVIOUS ANIMATIONS
+        if (!Double.isFinite(complexityFactor)
+                || complexityFactor < 0.0
+                || complexityFactor > 1.0) {
 
-        stopActiveTimeline();
+            dependencies.openingStatusLabel().setText(
+                    "Generation failed: complexity must be between 0 and 1."
+            );
+
+            return;
+        }
+
+        // STOP ONLY THIS DOCUMENT'S PREVIOUS GENERATION
+
+        stopGeneration(
+                document,
+                "Previous generation replaced."
+        );
+
+        // STOP ONLY THIS DOCUMENT'S PLAYER MOVEMENT
 
         dependencies.stopMovementAnimation().run();
 
         dependencies.updateCustomSelection().accept(false);
 
-        dependencies.openingStatusLabel().setText(
-                "Generating maze..."
+        document.setCustomSelectionPending(false);
+
+        document.setPlayModeEnabled(
+                dependencies.playMode().getAsBoolean()
         );
 
-        // PARSE SEED
+        // PARSE AND STORE SEED
 
         long seedToUse = parseSeed();
 
         Random seededRandom = new Random(seedToUse);
-
-        // STORE GENERATION STATE IN THE DOCUMENT
 
         String savedAlgorithm =
                 algorithm == null || algorithm.isBlank()
@@ -253,11 +453,20 @@ public final class MazeGenerationController {
                 )
         );
 
-        // SELECT GENERATOR
+        document.setSolutionPath(null);
 
-        MazeGenerator generator = createGenerator(algorithm);
+        document.setSolutionVisible(false);
 
-        // CREATE GRID
+        dependencies.showSolutionToggle().setSelected(false);
+
+        dependencies.showSolutionToggle().setText(
+                "Show Solution"
+        );
+
+        // CREATE GENERATOR AND GRID
+
+        MazeGenerator generator =
+                createGenerator(savedAlgorithm);
 
         MazeGrid grid = switch (topology) {
 
@@ -268,7 +477,7 @@ public final class MazeGenerationController {
                     new MazeGrid(width, height, topology);
         };
 
-        // INITIALIZE CELL STATES
+        // INITIALIZE CELL STATE
 
         boolean fogActive = document.isFogOfWarEnabled();
 
@@ -285,130 +494,59 @@ public final class MazeGenerationController {
                 mazeCanvas,
                 topology,
                 width,
-                height
+                effectiveHeight
         );
 
         double renderWidth = workspace[0];
 
         double renderHeight = workspace[1];
 
-        // INITIALIZE GENERATION STATE
+        // INITIALIZE DOCUMENT AND CANVAS
 
         try {
 
-            /*
-             * Group canvas changes together.
-             *
-             * Renderer replacement, resizing, grid assignment,
-             * and visual-state resets now produce one initial draw.
-             */
+            generator.initialize(
+                    grid,
+                    seededRandom
+            );
+
+            document.setGrid(grid);
+
+            document.setGenerationHead(
+                    generator.getCurrentHead()
+            );
+
+            document.setGenerationRunning(true);
+
+            document.setGenerationPaused(false);
+
+            document.setGenerationStatus("Generating maze...");
 
             mazeCanvas.batchUpdate(() -> {
 
-                // SELECT RENDERER
+                setRenderer(topology);
 
-                switch (topology) {
+                mazeCanvas.resizeCanvas(
+                        renderWidth,
+                        renderHeight
+                );
 
-                    case RECTANGULAR ->
-                            mazeCanvas.setRenderer(
-                                    new RectangularRenderer()
-                            );
-
-                    case CIRCULAR ->
-                            mazeCanvas.setRenderer(
-                                    new CircularRenderer()
-                            );
-
-                    case HEXAGONAL ->
-                            mazeCanvas.setRenderer(
-                                    new HexagonalRenderer()
-                            );
-
-                    case TRIANGULAR ->
-                            mazeCanvas.setRenderer(
-                                    new TriangularRenderer()
-                            );
-                }
-
-                // RESIZE CANVAS AND APPLY TOPOLOGY GEOMETRY
-
-                switch (topology) {
-
-                    case RECTANGULAR -> {
-
-                        mazeCanvas.resizeCanvas(
-                                renderWidth,
-                                renderHeight
-                        );
-
-                        double cellWidth = renderWidth / width;
-
-                        double cellHeight = renderHeight / height;
-
-                        for (Cell cell : grid.getAllCells()) {
-
-                            cell.screenX =
-                                    (cell.x + 0.5) * cellWidth;
-
-                            cell.screenY =
-                                    (cell.y + 0.5) * cellHeight;
-                        }
-                    }
-
-                    case CIRCULAR -> {
-
-                        mazeCanvas.resizeCanvas(
-                                renderWidth,
-                                renderHeight
-                        );
-
-                        grid.layoutCircularGrid(
-                                renderWidth,
-                                renderHeight,
-                                GEOMETRY_PADDING
-                        );
-                    }
-
-                    case HEXAGONAL -> {
-
-                        mazeCanvas.resizeCanvas(
-                                renderWidth,
-                                renderHeight
-                        );
-
-                        grid.layoutHexagonalGrid(
-                                renderWidth,
-                                renderHeight,
-                                GEOMETRY_PADDING
-                        );
-                    }
-
-                    case TRIANGULAR -> {
-
-                        mazeCanvas.resizeCanvas(
-                                renderWidth,
-                                renderHeight
-                        );
-
-                        grid.layoutTriangularGrid(
-                                renderWidth,
-                                renderHeight,
-                                GEOMETRY_PADDING
-                        );
-                    }
-                }
-
-                // ASSIGN GRID TO DOCUMENT
-
-                document.setGrid(grid);
-
-                // RESET CANVAS STATE
+                layoutGrid(
+                        grid,
+                        topology,
+                        renderWidth,
+                        renderHeight,
+                        width,
+                        effectiveHeight
+                );
 
                 mazeCanvas.setGrid(grid);
 
                 mazeCanvas.setSolvedPath(null);
 
-                mazeCanvas.setCurrentHead(null);
+                mazeCanvas.setCurrentHead(
+                        generator.getCurrentHead()
+                );
 
                 mazeCanvas.setPlayerCell(null);
 
@@ -418,21 +556,12 @@ public final class MazeGenerationController {
                 );
             });
 
-            // RESET GAMEPLAY AND STATISTICS
-
             dependencies.updateStatistics().accept(-1);
 
             dependencies.showSolutionToggle().setSelected(false);
 
             dependencies.showSolutionToggle().setText(
                     "Show Solution"
-            );
-
-            // INITIALIZE GENERATOR
-
-            generator.initialize(
-                    grid,
-                    seededRandom
             );
 
         } catch (RuntimeException ex) {
@@ -443,16 +572,38 @@ public final class MazeGenerationController {
                     ex
             );
 
+            document.setGenerationRunning(false);
+
+            document.setGenerationPaused(false);
+
+            document.setGenerationHead(null);
+
+            document.setGenerationStatus(
+                    "Generation initialization failed: "
+                            + readableMessage(ex)
+            );
+
             dependencies.entranceExitModeCombo().setDisable(false);
 
             dependencies.openingStatusLabel().setText(
-                    "Generation initialization failed: " + ex.getMessage()
+                    document.getGenerationStatus()
             );
+
+            updateActiveProperties(document);
 
             return;
         }
 
-        // GENERATION TIMELINE
+        // CREATE A DOCUMENT-SPECIFIC TASK
+
+        GenerationTask task = new GenerationTask(
+                document,
+                grid,
+                generator,
+                seededRandom,
+                complexityFactor,
+                openingMode
+        );
 
         double safeDelay = Double.isFinite(animDelay)
                 ? Math.max(MIN_ANIMATION_DELAY_MS, animDelay)
@@ -460,67 +611,18 @@ public final class MazeGenerationController {
 
         Timeline timeline = new Timeline();
 
-        animationTimeline = timeline;
+        task.timeline = timeline;
 
-        generationRunning.set(true);
-        generationPaused.set(false);
+        generationTasks.put(
+                document.getId(),
+                task
+        );
+
+        // GENERATION TIMELINE
 
         KeyFrame keyFrame = new KeyFrame(
                 Duration.millis(safeDelay),
-
-                event -> {
-
-                    // IGNORE OBSOLETE TIMELINES
-
-                    if (animationTimeline != timeline) {
-
-                        timeline.stop();
-
-                        return;
-                    }
-
-                    // DO NOT DRAW INTO ANOTHER DOCUMENT'S CANVAS
-
-                    if (!isActiveDocument(document)) {
-
-                        stopActiveTimeline();
-
-                        return;
-                    }
-
-                    try {
-
-                        boolean running = generator.step();
-
-                        // UPDATE GENERATION HEAD
-
-                        mazeCanvas.setCurrentHead(
-                                generator.getCurrentHead()
-                        );
-
-                        // GENERATION FINISHED
-
-                        if (!running) {
-
-                            finishGeneration(
-                                    timeline,
-                                    document,
-                                    grid,
-                                    seededRandom,
-                                    complexityFactor,
-                                    openingMode
-                            );
-                        }
-
-                    } catch (RuntimeException ex) {
-
-                        handleGenerationFailure(
-                                timeline,
-                                document,
-                                ex
-                        );
-                    }
-                }
+                event -> advanceGeneration(task)
         );
 
         timeline.getKeyFrames().add(keyFrame);
@@ -529,19 +631,354 @@ public final class MazeGenerationController {
 
         entranceExitModeCombo.setDisable(true);
 
+        dependencies.openingStatusLabel().setText(
+                document.getGenerationStatus()
+        );
+
+        updateActiveProperties(document);
+
         timeline.play();
     }
 
-    // STOP ACTIVE TIMELINE
+    private void advanceGeneration(GenerationTask task) {
 
-    private void stopActiveTimeline() {
-        if (animationTimeline != null) {
-            animationTimeline.stop();
-            animationTimeline = null;
+        MazeDocument document = task.document;
+
+        UUID documentId = document.getId();
+
+        // IGNORE OBSOLETE TASKS
+
+        if (generationTasks.get(documentId) != task) {
+
+            task.timeline.stop();
+
+            return;
         }
 
-        generationRunning.set(false);
-        generationPaused.set(false);
+        try {
+
+            boolean running = task.generator.step();
+
+            Cell head = task.generator.getCurrentHead();
+
+            document.setGenerationHead(head);
+
+            /*
+             * The task always updates its own document.
+             * It only touches the shared canvas when that document
+             * is currently selected.
+             */
+            if (isActiveDocument(document)) {
+                dependencies.mazeCanvas().setCurrentHead(head);
+            }
+
+            if (!running) {
+                finishGeneration(task);
+            }
+
+        } catch (RuntimeException ex) {
+            handleGenerationFailure(task, ex);
+        }
+    }
+
+    // GENERATION COMPLETION
+
+    private void finishGeneration(GenerationTask task) {
+
+        MazeDocument document = task.document;
+
+        MazeGrid grid = task.grid;
+
+        task.timeline.stop();
+
+        generationTasks.remove(
+                document.getId(),
+                task
+        );
+
+        document.setGenerationRunning(false);
+
+        document.setGenerationPaused(false);
+
+        document.setGenerationHead(null);
+
+        try {
+
+            // APPLY COMPLEXITY
+
+            grid.applyComplexityFactor(
+                    task.complexityFactor,
+                    task.seededRandom
+            );
+
+            // CREATE ENTRANCE AND EXIT
+
+            boolean requiresCustomSelection =
+                    task.openingMode == EntranceExitMode.CUSTOM;
+
+            if (requiresCustomSelection) {
+
+                grid.createOpenings(
+                        EntranceExitMode.CUSTOM,
+                        task.seededRandom
+                );
+
+                document.setCustomSelectionPending(true);
+
+                document.setGenerationStatus(
+                        "Custom selection: click a cell to set START, "
+                                + "then another cell to set END."
+                );
+
+            } else {
+
+                grid.createOpenings(
+                        task.openingMode,
+                        task.seededRandom
+                );
+
+                document.setCustomSelectionPending(false);
+
+                document.setGenerationStatus(
+                        "Generation complete. Entrance and exit configured: "
+                                + task.openingMode
+                );
+            }
+
+            // SOLVE THIS DOCUMENT INDEPENDENTLY
+
+            if (document.isSolutionVisible()
+                    && !requiresCustomSelection) {
+
+                document.setSolutionPath(
+                        calculateSolution(document)
+                );
+
+            } else {
+
+                document.setSolutionPath(null);
+            }
+
+            // INITIALIZE THE DOCUMENT'S PLAYER IF PLAY MODE IS ENABLED
+
+            if (document.isPlayModeEnabled()
+                    && !requiresCustomSelection
+                    && grid.getEntranceCell() != null
+                    && grid.getExitCell() != null) {
+
+                document.getPlayer().spawn(grid);
+
+                document.getPlayer().updateDiscovery(
+                        grid,
+                        document.isFogOfWarEnabled(),
+                        document.getFogRadius()
+                );
+            }
+
+            // UPDATE THE SHARED CANVAS ONLY FOR THE ACTIVE DOCUMENT
+
+            if (isActiveDocument(document)) {
+
+                dependencies.mazeCanvas().batchUpdate(() -> {
+
+                    dependencies.mazeCanvas().setCurrentHead(null);
+
+                    dependencies.mazeCanvas().setGrid(grid);
+
+                    dependencies.mazeCanvas().setSolvedPath(
+                            document.getSolutionPath()
+                    );
+
+                    dependencies.mazeCanvas().setPlayerCell(
+                            document.getPlayer().getCurrentCell()
+                    );
+
+                    dependencies.mazeCanvas().setFogOfWarActive(
+                            document.isFogOfWarEnabled(),
+                            document.getFogRadius()
+                    );
+                });
+
+                dependencies.entranceExitModeCombo().setDisable(false);
+
+                dependencies.updateCustomSelection().accept(
+                        requiresCustomSelection
+                );
+
+                if (document.isPlayModeEnabled()
+                        && !requiresCustomSelection) {
+                    dependencies.spawnPlayer().run();
+                }
+
+                dependencies.openingStatusLabel().setText(
+                        document.getGenerationStatus()
+                );
+
+                dependencies.updateStatistics().accept(
+                        document.getSolutionPath().size()
+                );
+            }
+
+        } catch (RuntimeException ex) {
+
+            LOGGER.log(
+                    Level.SEVERE,
+                    "Failed while finalizing maze generation.",
+                    ex
+            );
+
+            document.setCustomSelectionPending(false);
+
+            document.setGenerationStatus(
+                    "Maze generated, but finalization failed: "
+                            + readableMessage(ex)
+            );
+
+            if (isActiveDocument(document)) {
+
+                dependencies.entranceExitModeCombo().setDisable(false);
+
+                dependencies.updateCustomSelection().accept(false);
+
+                dependencies.mazeCanvas().setCurrentHead(null);
+
+                dependencies.openingStatusLabel().setText(
+                        document.getGenerationStatus()
+                );
+
+                dependencies.updateStatistics().accept(-1);
+            }
+
+        } finally {
+
+            document.setGenerationRunning(false);
+
+            document.setGenerationPaused(false);
+
+            updateActiveProperties(document);
+        }
+    }
+
+    // GENERATION FAILURE
+
+    private void handleGenerationFailure(
+            GenerationTask task,
+            RuntimeException exception
+    ) {
+
+        MazeDocument document = task.document;
+
+        task.timeline.stop();
+
+        generationTasks.remove(
+                document.getId(),
+                task
+        );
+
+        document.setGenerationRunning(false);
+
+        document.setGenerationPaused(false);
+
+        document.setGenerationHead(null);
+
+        document.setCustomSelectionPending(false);
+
+        document.setGenerationStatus(
+                "Maze generation failed: " + readableMessage(exception)
+        );
+
+        LOGGER.log(
+                Level.SEVERE,
+                "Maze generation failed for document " + document.getId(),
+                exception
+        );
+
+        if (!isActiveDocument(document)) {
+            return;
+        }
+
+        dependencies.entranceExitModeCombo().setDisable(false);
+
+        dependencies.updateCustomSelection().accept(false);
+
+        dependencies.mazeCanvas().setCurrentHead(null);
+
+        dependencies.updateStatistics().accept(-1);
+
+        dependencies.openingStatusLabel().setText(
+                document.getGenerationStatus()
+        );
+
+        updateActiveProperties(document);
+    }
+
+    // SOLVING
+
+    /**
+     * Solves the currently active document.
+     */
+    public void solveAndDisplayPath() {
+
+        MazeDocument document = getActiveDocument();
+
+        if (document == null) {
+            return;
+        }
+
+        document.setSolutionVisible(true);
+
+        List<Cell> path = calculateSolution(document);
+
+        document.setSolutionPath(path);
+
+        if (isActiveDocument(document)) {
+
+            dependencies.mazeCanvas().setSolvedPath(path);
+
+            dependencies.updateStatistics().accept(
+                    path.size()
+            );
+        }
+    }
+
+    /**
+     * Calculates a solution without touching the shared canvas.
+     *
+     * This is also used when a document finishes generation while
+     * another tab is currently selected.
+     */
+    private List<Cell> calculateSolution(MazeDocument document) {
+
+        MazeGrid grid = document.getGrid();
+
+        if (grid == null
+                || grid.getEntranceCell() == null
+                || grid.getExitCell() == null) {
+            return List.of();
+        }
+
+        String solverName = Objects.requireNonNullElse(
+                document.getSolverAlgorithm(),
+                ""
+        );
+
+        MazeSolver solver = switch (solverName) {
+
+            case "Depth-First Search (DFS)" ->
+                    new DfsMazeSolver();
+
+            case "Dijkstra's Algorithm" ->
+                    new DijkstraMazeSolver();
+
+            default ->
+                    new BfsMazeSolver();
+        };
+
+        List<Cell> path = solver.solve(grid);
+
+        return path == null || path.isEmpty()
+                ? List.of()
+                : List.copyOf(path);
     }
 
     // SEED PARSING
@@ -550,20 +987,16 @@ public final class MazeGenerationController {
 
         try {
 
-            String text = dependencies.seedTextField().getText();
+            String text =
+                    dependencies.seedTextField().getText();
 
             if (text == null || text.isBlank()) {
                 return System.currentTimeMillis();
             }
 
             try {
-
                 return Long.parseLong(text.trim());
-
             } catch (NumberFormatException ex) {
-
-                // Text seeds remain deterministic.
-
                 return text.hashCode();
             }
 
@@ -606,7 +1039,83 @@ public final class MazeGenerationController {
         };
     }
 
-    // RESPONSIVE WORKSPACE
+    // RENDERER AND GRID LAYOUT
+
+    private void setRenderer(TopologyType topology) {
+
+        switch (topology) {
+
+            case RECTANGULAR ->
+                    dependencies.mazeCanvas().setRenderer(
+                            new RectangularRenderer()
+                    );
+
+            case CIRCULAR ->
+                    dependencies.mazeCanvas().setRenderer(
+                            new CircularRenderer()
+                    );
+
+            case HEXAGONAL ->
+                    dependencies.mazeCanvas().setRenderer(
+                            new HexagonalRenderer()
+                    );
+
+            case TRIANGULAR ->
+                    dependencies.mazeCanvas().setRenderer(
+                            new TriangularRenderer()
+                    );
+        }
+    }
+
+    private static void layoutGrid(
+            MazeGrid grid,
+            TopologyType topology,
+            double renderWidth,
+            double renderHeight,
+            int width,
+            int height
+    ) {
+
+        switch (topology) {
+
+            case RECTANGULAR -> {
+
+                double cellWidth = renderWidth / width;
+
+                double cellHeight = renderHeight / height;
+
+                for (Cell cell : grid.getAllCells()) {
+
+                    cell.screenX =
+                            (cell.x + 0.5) * cellWidth;
+
+                    cell.screenY =
+                            (cell.y + 0.5) * cellHeight;
+                }
+            }
+
+            case CIRCULAR ->
+                    grid.layoutCircularGrid(
+                            renderWidth,
+                            renderHeight,
+                            GEOMETRY_PADDING
+                    );
+
+            case HEXAGONAL ->
+                    grid.layoutHexagonalGrid(
+                            renderWidth,
+                            renderHeight,
+                            GEOMETRY_PADDING
+                    );
+
+            case TRIANGULAR ->
+                    grid.layoutTriangularGrid(
+                            renderWidth,
+                            renderHeight,
+                            GEOMETRY_PADDING
+                    );
+        }
+    }
 
     private static double[] calculateWorkspace(
             MazeCanvas mazeCanvas,
@@ -627,7 +1136,7 @@ public final class MazeGenerationController {
         double availableHeight = currentScene != null
                 ? Math.max(
                 300.0,
-                currentScene.getHeight() - 40.0
+                currentScene.getHeight() - 100.0
         )
                 : CANVAS_SIZE;
 
@@ -670,261 +1179,16 @@ public final class MazeGenerationController {
         };
     }
 
-    // GENERATION COMPLETION
+    // HELPERS
 
-    private void finishGeneration(
-            Timeline timeline,
-            MazeDocument document,
-            MazeGrid grid,
-            Random seededRandom,
-            double complexityFactor,
-            EntranceExitMode openingMode
-    ) {
+    private static String readableMessage(Throwable throwable) {
 
-        timeline.stop();
-
-        if (animationTimeline != timeline) return;
-
-        animationTimeline = null;
-
-        if (!isActiveDocument(document)) {
-            generationRunning.set(false);
-            generationPaused.set(false);
-            return;
-        }
-
-        dependencies.entranceExitModeCombo().setDisable(false);
-
-        try {
-
-            // APPLY COMPLEXITY
-
-            grid.applyComplexityFactor(
-                    complexityFactor,
-                    seededRandom
-            );
-
-            // CREATE ENTRANCE AND EXIT
-
-            boolean requiresCustomSelection =
-                    openingMode == EntranceExitMode.CUSTOM;
-
-            if (requiresCustomSelection) {
-
-                grid.createOpenings(
-                        EntranceExitMode.CUSTOM,
-                        seededRandom
-                );
-
-                dependencies.updateCustomSelection().accept(true);
-
-                dependencies.openingStatusLabel().setText(
-                        "Custom selection: click a cell to set START. "
-                                + "Then click another cell to set END."
-                );
-
-            } else {
-
-                dependencies.updateCustomSelection().accept(false);
-
-                grid.createOpenings(
-                        openingMode,
-                        seededRandom
-                );
-
-                dependencies.openingStatusLabel().setText(
-                        "Entrance and exit configured: " + openingMode
-                );
-            }
-
-            // UPDATE FINAL CANVAS STATE
-
-            boolean shouldShowSolution =
-                    dependencies.showSolutionToggle().isSelected()
-                            && !requiresCustomSelection;
-
-            /*
-             * The final head removal and solution update are grouped
-             * into a single canvas render.
-             */
-
-            dependencies.mazeCanvas().batchUpdate(() -> {
-
-                dependencies.mazeCanvas().setCurrentHead(null);
-
-                if (shouldShowSolution) {
-
-                    solveAndDisplayPath(document);
-
-                } else {
-
-                    document.setSolutionPath(null);
-
-                    dependencies.mazeCanvas().setSolvedPath(null);
-
-                    dependencies.updateStatistics().accept(-1);
-                }
-            });
-
-            // SPAWN PLAYER
-
-            if (dependencies.playMode().getAsBoolean()
-                    && grid.getEntranceCell() != null
-                    && grid.getExitCell() != null) {
-
-                dependencies.spawnPlayer().run();
-            }
-
-        } catch (RuntimeException ex) {
-
-            LOGGER.log(
-                    Level.SEVERE,
-                    "Failed while finalizing maze generation.",
-                    ex
-            );
-
-            dependencies.updateCustomSelection().accept(false);
-
-            dependencies.openingStatusLabel().setText(
-                    "Maze generated, but finalization failed: " + ex.getMessage()
-            );
-        }
-        finally {
-            generationRunning.set(false);
-            generationPaused.set(false);
-        }
-    }
-
-    // GENERATION FAILURE
-
-    private void handleGenerationFailure(
-            Timeline timeline,
-            MazeDocument document,
-            RuntimeException exception
-    ) {
-
-        timeline.stop();
-
-        if (animationTimeline == timeline) {
-            animationTimeline = null;
-            generationRunning.set(false);
-            generationPaused.set(false);
-        }
-
-        LOGGER.log(
-                Level.SEVERE,
-                "Maze generation failed.",
-                exception
-        );
-
-        // Only update the displayed controls if this document
-        // is still the active document.
-
-        if (!isActiveDocument(document)) {
-            return;
-        }
-
-        dependencies.entranceExitModeCombo().setDisable(false);
-
-        dependencies.updateCustomSelection().accept(false);
-
-        dependencies.mazeCanvas().batchUpdate(
-                () -> dependencies.mazeCanvas().setCurrentHead(null)
-        );
-
-        dependencies.updateStatistics().accept(-1);
-
-        String message = exception.getMessage();
+        String message = throwable.getMessage();
 
         if (message == null || message.isBlank()) {
-            message = exception.getClass().getSimpleName();
+            return throwable.getClass().getSimpleName();
         }
 
-        dependencies.openingStatusLabel().setText(
-                "Maze generation failed: " + message
-        );
-    }
-
-    // SOLVE AND DISPLAY PATH
-
-    /**
-     * Solves the maze belonging to the currently active document.
-     */
-    public void solveAndDisplayPath() {
-
-        MazeDocument document = getActiveDocument();
-
-        if (document == null) {
-            return;
-        }
-
-        solveAndDisplayPath(document);
-    }
-
-    /**
-     * Solves a particular document and stores the result in that document.
-     */
-    private void solveAndDisplayPath(MazeDocument document) {
-
-        if (!isActiveDocument(document)) {
-            return;
-        }
-
-        MazeGrid grid = document.getGrid();
-
-        MazeCanvas mazeCanvas = dependencies.mazeCanvas();
-
-        if (grid == null
-                || grid.getEntranceCell() == null
-                || grid.getExitCell() == null) {
-
-            document.setSolutionPath(null);
-
-            mazeCanvas.setSolvedPath(null);
-
-            dependencies.updateStatistics().accept(-1);
-
-            return;
-        }
-
-        String selectedSolverName = Objects.requireNonNullElse(
-                dependencies.solverCombo().getValue(),
-                ""
-        );
-
-        MazeSolver solver = switch (selectedSolverName) {
-
-            case "Depth-First Search (DFS)" ->
-                    new DfsMazeSolver();
-
-            case "Dijkstra's Algorithm" ->
-                    new DijkstraMazeSolver();
-
-            default ->
-                    new BfsMazeSolver();
-        };
-
-        List<Cell> path = solver.solve(grid);
-
-        if (path != null && !path.isEmpty()) {
-
-            document.setSolutionPath(path);
-
-            mazeCanvas.setSolvedPath(
-                    document.getSolutionPath()
-            );
-
-            dependencies.updateStatistics().accept(
-                    path.size()
-            );
-
-        } else {
-
-            document.setSolutionPath(null);
-
-            mazeCanvas.setSolvedPath(null);
-
-            dependencies.updateStatistics().accept(-1);
-        }
+        return message;
     }
 }
