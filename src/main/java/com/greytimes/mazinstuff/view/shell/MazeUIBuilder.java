@@ -476,57 +476,56 @@ public final class MazeUIBuilder {
         TitledPane generationSection = createSidebarSection(
                 "Maze Generation",
                 createPanel(
-                        // TOPOLOGY
-                        new HBox(5, shapeHeader, shapeInfo),
-                        shapeCombo,
+                        createScopeLabel("SAVED WITH ACTIVE MAZE"),
 
-                        // DIMENSIONS
-                        widthHeaderBox,
-                        widthSlider,
-                        heightHeaderBox,
-                        heightSlider,
-
-                        // ENTRANCE / EXIT
-                        new HBox(5, entranceExitHeader, entranceExitInfo),
-                        entranceExitModeCombo,
-                        openingStatusLabel,
-
-                        new Separator(),
-
-                        // GENERATION ALGORITHM
                         new HBox(5, algoHeader, algoInfo),
                         algorithmCombo,
 
-                        // ANIMATION SPEED
-                        speedHeaderBox,
-                        speedSlider,
-
-                        // COMPLEXITY
                         complexityHeaderBox,
                         complexitySlider,
 
-                        new Separator(),
-
-                        // SEED AND SHARING
                         new HBox(5, seedHeader, seedInfo),
                         seedTextField,
                         randomizeSeedButton,
-                        dailyChallengeButton,
-                        copyShareCodeButton,
 
-                        new Separator(),
+                        createScopeLabel("APPLICATION-WIDE SETTING"),
+                        speedHeaderBox,
+                        speedSlider,
 
-                        // GENERATION ACTIONS
                         generateBox,
                         stopGenerationButton
+                )
+        );
+
+        TitledPane editorSection = createSidebarSection(
+                "Maze Editor",
+                createPanel(
+                        createScopeLabel("ACTIVE MAZE"),
+
+                        new HBox(5, shapeHeader, shapeInfo),
+                        shapeCombo,
+
+                        widthHeaderBox,
+                        widthSlider,
+
+                        heightHeaderBox,
+                        heightSlider,
+
+                        new HBox(5, entranceExitHeader, entranceExitInfo),
+                        entranceExitModeCombo,
+                        openingStatusLabel
                 )
         );
 
         TitledPane solverSection = createSidebarSection(
                 "Solver",
                 createPanel(
+                        createScopeLabel("ALGORITHM: APPLICATION-WIDE"),
+
                         new HBox(5, solverHeader, solverInfo),
                         solverCombo,
+
+                        createScopeLabel("SOLUTION DISPLAY: ACTIVE MAZE"),
                         solutionBox
                 )
         );
@@ -534,6 +533,8 @@ public final class MazeUIBuilder {
         TitledPane playSection = createSidebarSection(
                 "Play Mode",
                 createPanel(
+                        createScopeLabel("ACTIVE MAZE"),
+
                         playBox,
                         fogBox,
                         fogRadiusHeaderBox,
@@ -543,27 +544,40 @@ public final class MazeUIBuilder {
 
         TitledPane appearanceSection = createSidebarSection(
                 "Appearance",
-                createPanel(themeBox, customizerBox)
+                createPanel(
+                        createScopeLabel("APPLICATION-WIDE PREFERENCES"),
+                        themeBox,
+                        customizerBox
+                )
         );
 
         TitledPane statisticsSection = createSidebarSection(
                 "Statistics",
-                createPanel(statsHeaderBox, statsLabel)
+                createPanel(
+                        createScopeLabel("ACTIVE MAZE"),
+                        statsHeaderBox,
+                        statsLabel
+                )
         );
 
         TitledPane toolsSection = createSidebarSection(
                 "Tools",
                 createPanel(
+                        createScopeLabel("ACTIVE MAZE ACTIONS AND APPLICATION UTILITIES"),
+
                         exportBox,
                         saveBox,
                         loadBox,
                         benchmarkBox,
+                        dailyChallengeButton,
+                        copyShareCodeButton,
                         aboutButton
                 )
         );
 
         Accordion sidebarSections = new Accordion(
                 generationSection,
+                editorSection,
                 solverSection,
                 playSection,
                 appearanceSection,
@@ -760,7 +774,7 @@ public final class MazeUIBuilder {
                         shapeCombo, algorithmCombo, solverCombo,
                         widthSlider, entranceExitModeCombo,
                         controlsContainer, mainToolbar, statusBar,
-                        sidebarSections, generationSection, workspaceSplit,
+                        sidebarSections, editorSection, workspaceSplit,
                         expandSidebar
                 )
         );
@@ -855,6 +869,18 @@ public final class MazeUIBuilder {
         section.setAnimated(false);
         section.setCollapsible(true);
         return section;
+    }
+
+    private static Label createScopeLabel(String text) {
+        Label label = new Label(text);
+
+        label.setStyle(
+                "-fx-font-size: 10px; " +
+                        "-fx-font-weight: bold; " +
+                        "-fx-text-fill: #64748B;"
+        );
+
+        return label;
     }
 
     private static SVGPath createSidebarChevron(boolean collapsed) {
