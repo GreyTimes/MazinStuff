@@ -5,10 +5,13 @@ import com.greytimes.mazinstuff.controller.MazeGameplayController;
 import com.greytimes.mazinstuff.controller.MazeGenerationController;
 
 import com.greytimes.mazinstuff.document.MazeDocument;
+import com.greytimes.mazinstuff.view.dialogs.AboutDialog;
+import com.greytimes.mazinstuff.view.dialogs.BenchmarkModal;
+import com.greytimes.mazinstuff.view.dialogs.ThemeCustomizerModal;
+import com.greytimes.mazinstuff.view.rendering.MazeCanvas;
+import com.greytimes.mazinstuff.view.shell.MazeToolbarBuilder;
+import com.greytimes.mazinstuff.view.shell.MazeUIBuilder;
 import com.greytimes.mazinstuff.workspace.WorkspaceManager;
-
-import com.greytimes.mazinstuff.view.*;
-
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.stage.Stage;
@@ -295,6 +298,43 @@ public class MazeGeneratorApp extends javafx.application.Application {
                         )
                 )
         );
+
+        // TOOLBAR COMMANDS
+        MazeToolbarBuilder.Commands commands = controls.commands();
+
+        commands.newMaze().setOnAction(e ->
+                createNewMaze(widthSlider, heightSlider, complexitySlider, fogRadiusSlider)
+        );
+
+        commands.save().setOnAction(e -> fileManager.saveCurrent());
+
+        commands.pause().setOnAction(e -> generationController.pauseGeneration());
+        commands.resume().setOnAction(e -> generationController.resumeGeneration());
+        commands.stop().setOnAction(e -> generationController.stopGeneration());
+
+        commands.zoomIn().setOnAction(e -> mazeCanvas.zoomIn());
+        commands.zoomOut().setOnAction(e -> mazeCanvas.zoomOut());
+        commands.fit().setOnAction(e -> mazeCanvas.fitToView());
+
+        // ENABLE COMMANDS ACCORDING TO APPLICATION STATE
+        var running = generationController.generationRunningProperty();
+        var paused = generationController.generationPausedProperty();
+        var hasMaze = mazeCanvas.gridProperty().isNotNull();
+
+        commands.pause().disableProperty().bind(running.not().or(paused));
+        commands.resume().disableProperty().bind(running.not().or(paused.not()));
+        commands.stop().disableProperty().bind(running.not());
+
+        commands.save().disableProperty().bind(hasMaze.not());
+        commands.saveAs().disableProperty().bind(hasMaze.not());
+
+        commands.zoomIn().disableProperty().bind(hasMaze.not());
+        commands.zoomOut().disableProperty().bind(hasMaze.not());
+        commands.fit().disableProperty().bind(hasMaze.not());
+
+        commands.generate().disableProperty().bind(running);
+        commands.solve().disableProperty().bind(hasMaze.not().or(running));
+        commands.playMode().disableProperty().bind(hasMaze.not().or(running));
 
         // SOLVER SELECTION
 
@@ -678,6 +718,72 @@ public class MazeGeneratorApp extends javafx.application.Application {
         // SAVE APPLICATION-WIDE PREFERENCES
 
         themeConfig.save();
+    }
+
+    private void createNewMaze(
+            Slider widthSlider,
+            Slider heightSlider,
+            Slider complexitySlider,
+            Slider fogRadiusSlider
+    ) {
+        // Stop operations belonging to the previous document.
+        generationController.stopGeneration();
+
+        // Create and activate the new document.
+        MazeDocument document = workspaceManager.createDocument();
+
+        // Reset temporary state against the newly active document.
+        gameplayController.resetForDocumentChange();
+
+        var settings = document.getGenerationSettings();
+
+        // Restore the new document's default generation settings.
+        shapeCombo.setValue(settings.topology());
+        entranceExitModeCombo.setDisable(false);
+        entranceExitModeCombo.setValue(settings.entranceExitMode());
+        algorithmCombo.setValue(settings.algorithm());
+
+        widthSlider.setValue(settings.width());
+        heightSlider.setValue(settings.height());
+        complexitySlider.setValue(settings.complexityFactor() * 100.0);
+
+        seedTextField.setText(String.valueOf(document.getSeed()));
+        fogRadiusSlider.setValue(document.getFogRadius());
+
+        fogOfWarToggle.setSelected(document.isFogOfWarEnabled());
+        fogOfWarToggle.setText(
+                document.isFogOfWarEnabled() ? "Fog of War: ON" : "Fog of War: OFF"
+        );
+
+        playModeToggle.setSelected(false);
+        playModeToggle.setText("Playable Mode: OFF");
+
+        showSolutionToggle.setSelected(false);
+        showSolutionToggle.setText("Show Solution");
+
+        // Clear the previous document's visible maze.
+        mazeCanvas.batchUpdate(() -> {
+            mazeCanvas.setGrid(document.getGrid());
+            mazeCanvas.setSolvedPath(null);
+            mazeCanvas.setCurrentHead(null);
+            mazeCanvas.setPlayerCell(null);
+            mazeCanvas.setFogOfWarActive(
+                    document.isFogOfWarEnabled(),
+                    document.getFogRadius()
+            );
+            mazeCanvas.setHighlightedCells(java.util.List.of());
+            mazeCanvas.setHoveredCell(null);
+            mazeCanvas.clearPlayerScreenPosition();
+            mazeCanvas.fitToView();
+        });
+
+        openingStatusLabel.setText(
+                "New maze ready. Configure your settings and generate a maze."
+        );
+
+        statsLabel.setText(
+                "Statistics:\nTotal Cells: -\nDead Ends: -\nPath Length: -"
+        );
     }
 
     // GENERATION DELEGATION

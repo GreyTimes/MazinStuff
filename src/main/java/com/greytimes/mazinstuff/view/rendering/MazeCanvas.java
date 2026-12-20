@@ -1,4 +1,4 @@
-package com.greytimes.mazinstuff.view;
+package com.greytimes.mazinstuff.view.rendering;
 
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
@@ -14,12 +14,18 @@ import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import javafx.beans.property.ReadOnlyObjectProperty;
+import javafx.beans.property.ReadOnlyObjectWrapper;
+
 public class MazeCanvas extends Canvas {
 
     private static final Logger LOGGER =
             Logger.getLogger(MazeCanvas.class.getName());
 
     private MazeGrid grid;
+
+    private final ReadOnlyObjectWrapper<MazeGrid> gridObservable =
+            new ReadOnlyObjectWrapper<>(this, "grid");
 
     private List<Cell> solvedPath;
     private Cell currentHead;
@@ -200,6 +206,7 @@ public class MazeCanvas extends Canvas {
     public void setGrid(MazeGrid grid) {
 
         this.grid = grid;
+        gridObservable.set(grid);
 
         // A new grid invalidates temporary interaction state.
 
@@ -218,6 +225,30 @@ public class MazeCanvas extends Canvas {
 
     public MazeGrid getGrid() {
         return grid;
+    }
+
+    public ReadOnlyObjectProperty<MazeGrid> gridProperty() {
+        return gridObservable.getReadOnlyProperty();
+    }
+
+    // ZOOM
+
+    public void zoomIn() {
+        setZoom(getScaleX() * 1.15);
+    }
+
+    public void zoomOut() {
+        setZoom(getScaleX() / 1.15);
+    }
+
+    public void fitToView() {
+        setZoom(1.0);
+    }
+
+    private void setZoom(double factor) {
+        double zoom = Math.max(0.25, Math.min(3.0, factor));
+        setScaleX(zoom);
+        setScaleY(zoom);
     }
 
     // --------------------------------------------------

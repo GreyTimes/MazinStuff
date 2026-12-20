@@ -1,4 +1,4 @@
-package com.greytimes.mazinstuff.view;
+package com.greytimes.mazinstuff.view.dialogs;
 
 import javafx.application.Platform;
 import javafx.collections.FXCollections;

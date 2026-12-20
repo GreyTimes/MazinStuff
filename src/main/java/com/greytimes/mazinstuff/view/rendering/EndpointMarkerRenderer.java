@@ -1,4 +1,4 @@
-package com.greytimes.mazinstuff.view;
+package com.greytimes.mazinstuff.view.rendering;
 
 import javafx.geometry.VPos;
 import javafx.scene.canvas.GraphicsContext;

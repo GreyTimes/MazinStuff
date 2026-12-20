@@ -1,4 +1,4 @@
-package com.greytimes.mazinstuff.view;
+package com.greytimes.mazinstuff.view.rendering;
 
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.shape.StrokeLineCap;

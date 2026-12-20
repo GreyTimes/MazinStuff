@@ -25,7 +25,7 @@ import com.greytimes.mazinstuff.model.grid.Cell;
 import com.greytimes.mazinstuff.model.grid.MazeGrid;
 import com.greytimes.mazinstuff.model.topology.PolarCell;
 
-import com.greytimes.mazinstuff.view.MazeCanvas;
+import com.greytimes.mazinstuff.view.rendering.MazeCanvas;
 
 import java.util.List;
 import java.util.Objects;

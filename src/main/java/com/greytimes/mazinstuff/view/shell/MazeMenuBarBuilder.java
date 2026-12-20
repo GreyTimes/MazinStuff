@@ -1,11 +1,9 @@
-package com.greytimes.mazinstuff.view;
+package com.greytimes.mazinstuff.view.shell;
 
 import com.greytimes.mazinstuff.model.configuration.EntranceExitMode;
 import com.greytimes.mazinstuff.model.topology.TopologyType;
-
 import javafx.scene.Node;
 import javafx.scene.control.*;
-import javafx.scene.layout.*;
 import javafx.stage.Stage;
 
 import java.util.Locale;
@@ -16,47 +14,43 @@ public final class MazeMenuBarBuilder {
 
     public record Context(
             Stage stage,
-            Button generate, Button open, Button save, Button export,
-            Button benchmark, Button themeCustomizer,
+            MazeToolbarBuilder.Commands commands,
+            Button export, Button benchmark, Button themeCustomizer,
             Button dailyChallenge, Button shareCode, Button about,
             ComboBox<TopologyType> topology,
             ComboBox<String> generationAlgorithm, ComboBox<String> solver,
-            Slider width,
-            ComboBox<EntranceExitMode> entranceExit,
-            ToggleButton solution, ToggleButton playMode,
+            Slider width, ComboBox<EntranceExitMode> entranceExit,
             Node sidebar, Node toolbar, Node statusBar,
             TabPane sidebarTabs, Tab editorTab
     ) {}
 
     public static MenuBar create(Context c) {
+        var cmd = c.commands();
         MenuBar bar = new MenuBar();
 
         // FILE
         Menu file = new Menu("File");
         file.getItems().addAll(
-                button("New Maze", c.generate()),
+                button("New Maze", cmd.newMaze()),
                 new SeparatorMenuItem(),
-                button("Open...", c.open()),
+                button("Open...", cmd.open()),
                 disabled("Open Recent"),
                 new SeparatorMenuItem(),
-                disabled("Save"),
-                button("Save As...", c.save()),
+                button("Save", cmd.save()),
+                button("Save As...", cmd.saveAs()),
                 new SeparatorMenuItem(),
                 disabled("Close Maze"),
                 disabled("Close All"),
                 new SeparatorMenuItem(),
-                c.stage() == null
-                        ? disabled("Exit")
+                c.stage() == null ? disabled("Exit")
                         : action("Exit", c.stage()::close)
         );
 
         // EDIT
         Menu edit = new Menu("Edit");
         edit.getItems().addAll(
-                disabled("Undo"),
-                disabled("Redo"),
-                new SeparatorMenuItem(),
-                disabled("Select All")
+                disabled("Undo"), disabled("Redo"),
+                new SeparatorMenuItem(), disabled("Select All")
         );
 
         // VIEW
@@ -67,17 +61,14 @@ public final class MazeMenuBarBuilder {
 
         Menu zoom = new Menu("Zoom");
         zoom.getItems().addAll(
-                disabled("Zoom In"),
-                disabled("Zoom Out"),
-                disabled("Reset Zoom")
+                button("Zoom In", cmd.zoomIn()),
+                button("Zoom Out", cmd.zoomOut()),
+                button("Fit Maze to View", cmd.fit())
         );
-
-        CheckMenuItem fullscreen = fullscreenItem(c.stage());
 
         view.getItems().addAll(
                 sidebar, toolbar, status,
-                new SeparatorMenuItem(),
-                zoom, fullscreen
+                new SeparatorMenuItem(), zoom, fullscreenItem(c.stage())
         );
 
         // MAZE
@@ -85,13 +76,10 @@ public final class MazeMenuBarBuilder {
         Menu topology = new Menu("Topology");
 
         for (TopologyType value : c.topology().getItems()) {
-            topology.getItems().add(action(
-                    displayName(value.name()),
-                    () -> {
-                        selectEditor(c);
-                        c.topology().setValue(value);
-                    }
-            ));
+            topology.getItems().add(action(displayName(value.name()), () -> {
+                selectEditor(c);
+                c.topology().setValue(value);
+            }));
         }
 
         maze.getItems().addAll(
@@ -112,19 +100,16 @@ public final class MazeMenuBarBuilder {
         Menu algorithms = new Menu("Algorithm");
 
         for (String algorithm : c.generationAlgorithm().getItems()) {
-            algorithms.getItems().add(action(
-                    algorithm,
-                    () -> c.generationAlgorithm().setValue(algorithm)
-            ));
+            algorithms.getItems().add(action(algorithm,
+                    () -> c.generationAlgorithm().setValue(algorithm)));
         }
 
         generate.getItems().addAll(
-                algorithms,
-                new SeparatorMenuItem(),
-                button("Generate", c.generate()),
-                disabled("Pause"),
-                disabled("Resume"),
-                disabled("Stop")
+                algorithms, new SeparatorMenuItem(),
+                button("Generate", cmd.generate()),
+                button("Pause", cmd.pause()),
+                button("Resume", cmd.resume()),
+                button("Stop", cmd.stop())
         );
 
         // SOLVE
@@ -132,46 +117,50 @@ public final class MazeMenuBarBuilder {
         Menu solvers = new Menu("Solver");
 
         for (String solver : c.solver().getItems()) {
-            solvers.getItems().add(action(
-                    solver,
-                    () -> c.solver().setValue(solver)
-            ));
+            solvers.getItems().add(action(solver,
+                    () -> c.solver().setValue(solver)));
         }
 
         MenuItem solveAction = action("Solve", () -> {
-            if (!c.solution().isSelected()) c.solution().fire();
+            if (!cmd.solve().isSelected()) cmd.solve().fire();
         });
-        solveAction.disableProperty().bind(c.solution().selectedProperty());
+        solveAction.disableProperty().bind(
+                cmd.solve().disableProperty().or(cmd.solve().selectedProperty())
+        );
 
         solve.getItems().addAll(
-                solvers,
-                new SeparatorMenuItem(),
+                solvers, new SeparatorMenuItem(),
                 solveAction,
-                button("Show / Hide Solution", c.solution())
+                button("Show / Hide Solution", cmd.solve())
         );
 
         // PLAY
         Menu play = new Menu("Play");
-
-        MenuItem startPlay = action("Start Play Mode", () -> {
-            if (!c.playMode().isSelected()) c.playMode().fire();
+        MenuItem start = action("Start Play Mode", () -> {
+            if (!cmd.playMode().isSelected()) cmd.playMode().fire();
         });
-        startPlay.disableProperty().bind(c.playMode().selectedProperty());
+        start.disableProperty().bind(
+                cmd.playMode().disableProperty().or(cmd.playMode().selectedProperty())
+        );
 
-        MenuItem stopPlay = action("Stop Play Mode", () -> {
-            if (c.playMode().isSelected()) c.playMode().fire();
+        MenuItem stop = action("Stop Play Mode", () -> {
+            if (cmd.playMode().isSelected()) cmd.playMode().fire();
         });
-        stopPlay.disableProperty().bind(c.playMode().selectedProperty().not());
+        stop.disableProperty().bind(
+                cmd.playMode().disableProperty().or(cmd.playMode().selectedProperty().not())
+        );
 
-        MenuItem resetPlayer = action("Reset Player", () -> {
-            if (c.playMode().isSelected()) {
-                c.playMode().fire();
-                c.playMode().fire();
+        MenuItem reset = action("Reset Player", () -> {
+            if (cmd.playMode().isSelected()) {
+                cmd.playMode().fire();
+                cmd.playMode().fire();
             }
         });
-        resetPlayer.disableProperty().bind(c.playMode().selectedProperty().not());
+        reset.disableProperty().bind(
+                cmd.playMode().disableProperty().or(cmd.playMode().selectedProperty().not())
+        );
 
-        play.getItems().addAll(startPlay, stopPlay, resetPlayer);
+        play.getItems().addAll(start, stop, reset);
 
         // TOOLS
         Menu tools = new Menu("Tools");
@@ -185,13 +174,17 @@ public final class MazeMenuBarBuilder {
 
         // WINDOW
         Menu window = new Menu("Window");
+        CheckMenuItem[] visibility = {sidebar, toolbar, status};
+
         MenuItem resetWorkspace = action("Reset Workspace", () -> {
-            setVisible(c.sidebar(), true);
-            setVisible(c.toolbar(), true);
-            setVisible(c.statusBar(), true);
-            sidebar.setSelected(true);
-            toolbar.setSelected(true);
-            status.setSelected(true);
+            for (int i = 0; i < visibility.length; i++) {
+                setVisible(switch (i) {
+                    case 0 -> c.sidebar();
+                    case 1 -> c.toolbar();
+                    default -> c.statusBar();
+                }, true);
+                visibility[i].setSelected(true);
+            }
             selectEditor(c);
         });
 
@@ -213,8 +206,7 @@ public final class MazeMenuBarBuilder {
         );
 
         bar.getMenus().addAll(
-                file, edit, view, maze, generate,
-                solve, play, tools, window, help
+                file, edit, view, maze, generate, solve, play, tools, window, help
         );
 
         return bar;
@@ -227,7 +219,9 @@ public final class MazeMenuBarBuilder {
     }
 
     private static MenuItem button(String text, ButtonBase target) {
-        return action(text, target::fire);
+        MenuItem item = action(text, target::fire);
+        item.disableProperty().bind(target.disableProperty());
+        return item;
     }
 
     private static MenuItem disabled(String text) {
@@ -259,9 +253,8 @@ public final class MazeMenuBarBuilder {
         item.setSelected(stage.isFullScreen());
         item.setOnAction(event -> stage.setFullScreen(item.isSelected()));
         stage.fullScreenProperty().addListener(
-                (obs, oldValue, newValue) -> item.setSelected(newValue)
+                (obs, oldValue, value) -> item.setSelected(value)
         );
-
         return item;
     }
 

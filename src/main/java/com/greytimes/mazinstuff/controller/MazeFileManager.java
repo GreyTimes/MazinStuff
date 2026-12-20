@@ -9,11 +9,11 @@ import com.greytimes.mazinstuff.model.grid.MazeGrid;
 import com.greytimes.mazinstuff.model.topology.PolygonCell;
 import com.greytimes.mazinstuff.model.topology.TopologyType;
 
-import com.greytimes.mazinstuff.view.CircularRenderer;
-import com.greytimes.mazinstuff.view.HexagonalRenderer;
-import com.greytimes.mazinstuff.view.MazeCanvas;
-import com.greytimes.mazinstuff.view.RectangularRenderer;
-import com.greytimes.mazinstuff.view.TriangularRenderer;
+import com.greytimes.mazinstuff.view.rendering.CircularRenderer;
+import com.greytimes.mazinstuff.view.rendering.HexagonalRenderer;
+import com.greytimes.mazinstuff.view.rendering.MazeCanvas;
+import com.greytimes.mazinstuff.view.rendering.RectangularRenderer;
+import com.greytimes.mazinstuff.view.rendering.TriangularRenderer;
 
 import javafx.embed.swing.SwingFXUtils;
 
@@ -150,7 +150,7 @@ public final class MazeFileManager {
         );
 
         dependencies.saveMazeButton().setOnAction(
-                event -> saveLabyrinthFile()
+                event -> saveLabyrinthFile(true)
         );
 
         dependencies.loadMazeButton().setOnAction(
@@ -336,60 +336,49 @@ public final class MazeFileManager {
         }
     }
 
+    public void saveCurrent() {
+        saveLabyrinthFile(false);
+    }
+
     // SAVE LABYRINTH
 
-    private void saveLabyrinthFile() {
-
+    private void saveLabyrinthFile(boolean saveAs) {
         MazeDocument document = getActiveDocument();
 
         if (document == null || document.getGrid() == null) {
-
-            new Alert(
-                    Alert.AlertType.WARNING,
-                    "No maze document available to save.",
-                    ButtonType.OK
-            ).show();
-
+            new Alert(Alert.AlertType.WARNING,
+                    "No maze document available to save.", ButtonType.OK).show();
             return;
         }
 
         MazeGrid grid = document.getGrid();
 
-        // FILE CHOOSER
-
-        FileChooser fileChooser = new FileChooser();
-
-        fileChooser.setTitle("Save Labyrinth File");
-
-        fileChooser.getExtensionFilters().add(
-                new FileChooser.ExtensionFilter(
-                        "Labyrinth Files (*.maze)",
-                        "*.maze"
-                )
-        );
-
-        fileChooser.setInitialFileName(
-                document.getDisplayName().equals("Untitled")
-                        ? "labyrinth.maze"
-                        : document.getDisplayName()
-        );
-
-        document.getFilePath().ifPresent(path -> {
-
-            Path parent = path.getParent();
-
-            if (parent != null && Files.isDirectory(parent)) {
-                fileChooser.setInitialDirectory(parent.toFile());
-            }
-        });
-
-        File file = fileChooser.showSaveDialog(
-                dependencies.owner()
-        );
+        File file = saveAs ? null :
+                document.getFilePath().map(Path::toFile).orElse(null);
 
         if (file == null) {
-            return;
+            FileChooser chooser = new FileChooser();
+            chooser.setTitle("Save Labyrinth File");
+            chooser.getExtensionFilters().add(
+                    new FileChooser.ExtensionFilter("Labyrinth Files (*.maze)", "*.maze")
+            );
+
+            chooser.setInitialFileName(
+                    document.getDisplayName().equals("Untitled")
+                            ? "labyrinth.maze" : document.getDisplayName()
+            );
+
+            document.getFilePath().ifPresent(path -> {
+                Path parent = path.getParent();
+                if (parent != null && Files.isDirectory(parent)) {
+                    chooser.setInitialDirectory(parent.toFile());
+                }
+            });
+
+            file = chooser.showSaveDialog(dependencies.owner());
         }
+
+        if (file == null) return;
 
         try {
 

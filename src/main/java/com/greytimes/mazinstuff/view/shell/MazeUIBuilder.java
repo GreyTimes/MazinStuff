@@ -1,11 +1,13 @@
-package com.greytimes.mazinstuff.view;
+package com.greytimes.mazinstuff.view.shell;
 
+import com.greytimes.mazinstuff.view.rendering.MazeCanvas;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
+import javafx.scene.shape.Rectangle;
 import javafx.stage.Stage;
 
 import com.greytimes.mazinstuff.model.configuration.EntranceExitMode;
@@ -56,7 +58,8 @@ public final class MazeUIBuilder {
             Button themeCustomizerButton,
             Button aboutButton,
 
-            Label statsLabel
+            Label statsLabel,
+            MazeToolbarBuilder.Commands commands
 
     ) { }
 
@@ -655,9 +658,7 @@ public final class MazeUIBuilder {
         // SAVE LABYRINTH
         // --------------------------------------------------
 
-        Button saveMazeButton = new Button(
-                "Save Labyrinth"
-        );
+        Button saveMazeButton = new Button("Save As...");
 
         saveMazeButton.setMaxWidth(
                 Double.MAX_VALUE
@@ -1006,19 +1007,28 @@ public final class MazeUIBuilder {
                 fileTab
         );
 
+        // Shared commands used by both the menu and toolbar.
+        MazeToolbarBuilder.Commands commands = new MazeToolbarBuilder.Commands(
+                new Button("New Maze"),
+                loadMazeButton,
+                new Button("Save"),
+                saveMazeButton,
+                generateButton,
+                new Button("Pause"),
+                new Button("Resume"),
+                new Button("Stop"),
+                showSolutionToggle,
+                playModeToggle,
+                new Button("Zoom In"),
+                new Button("Zoom Out"),
+                new Button("Fit")
+        );
+
         // --------------------------------------------------
         // MAIN TOOLBAR
         // --------------------------------------------------
 
-        ToolBar mainToolbar = new ToolBar(
-                generateBox,
-                new Separator(),
-                playBox,
-                new Separator(),
-                solutionBox
-        );
-
-        mainToolbar.setId("main-toolbar");
+        ToolBar mainToolbar = MazeToolbarBuilder.create(commands);
 
         // --------------------------------------------------
         // LEFT TOOL AND SETTINGS SIDEBAR
@@ -1058,6 +1068,10 @@ public final class MazeUIBuilder {
         workspaceContainer.setMinSize(0, 0);
         workspaceContainer.setId("maze-workspace");
 
+        Rectangle clip = new Rectangle();
+        clip.widthProperty().bind(workspaceContainer.widthProperty());
+        clip.heightProperty().bind(workspaceContainer.heightProperty());
+        workspaceContainer.setClip(clip);
 
         // --------------------------------------------------
         // BOTTOM STATUS BAR
@@ -1095,28 +1109,13 @@ public final class MazeUIBuilder {
 
         MenuBar menuBar = MazeMenuBarBuilder.create(
                 new MazeMenuBarBuilder.Context(
-                        owner,
-                        generateButton,
-                        loadMazeButton,
-                        saveMazeButton,
-                        exportButton,
-                        benchmarkButton,
-                        themeCustomizerButton,
-                        dailyChallengeButton,
-                        copyShareCodeButton,
-                        aboutButton,
-                        shapeCombo,
-                        algorithmCombo,
-                        solverCombo,
-                        widthSlider,
-                        entranceExitModeCombo,
-                        showSolutionToggle,
-                        playModeToggle,
-                        controlsContainer,
-                        mainToolbar,
-                        statusBar,
-                        controlTabs,
-                        genSolveTab
+                        owner, commands,
+                        exportButton, benchmarkButton, themeCustomizerButton,
+                        dailyChallengeButton, copyShareCodeButton, aboutButton,
+                        shapeCombo, algorithmCombo, solverCombo,
+                        widthSlider, entranceExitModeCombo,
+                        controlsContainer, mainToolbar, statusBar,
+                        controlTabs, genSolveTab
                 )
         );
 
@@ -1194,7 +1193,8 @@ public final class MazeUIBuilder {
                 themeCustomizerButton,
                 aboutButton,
 
-                statsLabel
+                statsLabel,
+                commands
         );
     }
 

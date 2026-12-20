@@ -1,4 +1,4 @@
-package com.greytimes.mazinstuff.view;
+package com.greytimes.mazinstuff.view.dialogs;
 
 import javafx.geometry.Insets;
 import javafx.scene.Scene;

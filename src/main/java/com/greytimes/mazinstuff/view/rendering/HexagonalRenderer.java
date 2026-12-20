@@ -1,4 +1,4 @@
-package com.greytimes.mazinstuff.view;
+package com.greytimes.mazinstuff.view.rendering;
 
 /**
  * Renderer for pointy-top hexagonal tessellations.

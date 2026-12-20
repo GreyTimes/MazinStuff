@@ -1,4 +1,3 @@
-
 package com.greytimes.mazinstuff.controller;
 
 import com.greytimes.mazinstuff.document.MazeDocument;
@@ -13,6 +12,8 @@ import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
 import javafx.util.Duration;
+import javafx.beans.property.ReadOnlyBooleanProperty;
+import javafx.beans.property.ReadOnlyBooleanWrapper;
 
 import com.greytimes.mazinstuff.model.grid.Cell;
 import com.greytimes.mazinstuff.model.configuration.EntranceExitMode;
@@ -24,11 +25,11 @@ import com.greytimes.mazinstuff.solver.DfsMazeSolver;
 import com.greytimes.mazinstuff.solver.DijkstraMazeSolver;
 import com.greytimes.mazinstuff.solver.MazeSolver;
 
-import com.greytimes.mazinstuff.view.CircularRenderer;
-import com.greytimes.mazinstuff.view.HexagonalRenderer;
-import com.greytimes.mazinstuff.view.MazeCanvas;
-import com.greytimes.mazinstuff.view.RectangularRenderer;
-import com.greytimes.mazinstuff.view.TriangularRenderer;
+import com.greytimes.mazinstuff.view.rendering.CircularRenderer;
+import com.greytimes.mazinstuff.view.rendering.HexagonalRenderer;
+import com.greytimes.mazinstuff.view.rendering.MazeCanvas;
+import com.greytimes.mazinstuff.view.rendering.RectangularRenderer;
+import com.greytimes.mazinstuff.view.rendering.TriangularRenderer;
 
 import java.util.List;
 import java.util.Objects;
@@ -52,6 +53,12 @@ public final class MazeGenerationController {
     private static final double DEFAULT_ANIMATION_DELAY_MS = 30.0;
 
     private Timeline animationTimeline;
+
+    private final ReadOnlyBooleanWrapper generationRunning =
+            new ReadOnlyBooleanWrapper(false);
+
+    private final ReadOnlyBooleanWrapper generationPaused =
+            new ReadOnlyBooleanWrapper(false);
 
     private final Dependencies dependencies;
 
@@ -86,6 +93,45 @@ public final class MazeGenerationController {
                 dependencies.documentSupplier(),
                 "Document supplier cannot be null."
         );
+    }
+
+    public ReadOnlyBooleanProperty generationRunningProperty() {
+        return generationRunning.getReadOnlyProperty();
+    }
+
+    public ReadOnlyBooleanProperty generationPausedProperty() {
+        return generationPaused.getReadOnlyProperty();
+    }
+
+    public boolean isGenerationRunning() {
+        return generationRunning.get();
+    }
+
+    public void pauseGeneration() {
+        if (animationTimeline != null &&
+                animationTimeline.getStatus() == Timeline.Status.RUNNING) {
+            animationTimeline.pause();
+            generationPaused.set(true);
+        }
+    }
+
+    public void resumeGeneration() {
+        if (animationTimeline != null &&
+                animationTimeline.getStatus() == Timeline.Status.PAUSED) {
+            animationTimeline.play();
+            generationPaused.set(false);
+        }
+    }
+
+    public void stopGeneration() {
+        if (animationTimeline == null) return;
+
+        stopActiveTimeline();
+        dependencies.entranceExitModeCombo().setDisable(false);
+        dependencies.updateCustomSelection().accept(false);
+        dependencies.mazeCanvas().setCurrentHead(null);
+        dependencies.updateStatistics().accept(-1);
+        dependencies.openingStatusLabel().setText("Generation stopped.");
     }
 
     // ACTIVE DOCUMENT ACCESS
@@ -416,6 +462,9 @@ public final class MazeGenerationController {
 
         animationTimeline = timeline;
 
+        generationRunning.set(true);
+        generationPaused.set(false);
+
         KeyFrame keyFrame = new KeyFrame(
                 Duration.millis(safeDelay),
 
@@ -434,9 +483,7 @@ public final class MazeGenerationController {
 
                     if (!isActiveDocument(document)) {
 
-                        timeline.stop();
-
-                        animationTimeline = null;
+                        stopActiveTimeline();
 
                         return;
                     }
@@ -488,13 +535,13 @@ public final class MazeGenerationController {
     // STOP ACTIVE TIMELINE
 
     private void stopActiveTimeline() {
-
         if (animationTimeline != null) {
-
             animationTimeline.stop();
-
             animationTimeline = null;
         }
+
+        generationRunning.set(false);
+        generationPaused.set(false);
     }
 
     // SEED PARSING
@@ -636,11 +683,13 @@ public final class MazeGenerationController {
 
         timeline.stop();
 
-        if (animationTimeline == timeline) {
-            animationTimeline = null;
-        }
+        if (animationTimeline != timeline) return;
+
+        animationTimeline = null;
 
         if (!isActiveDocument(document)) {
+            generationRunning.set(false);
+            generationPaused.set(false);
             return;
         }
 
@@ -740,6 +789,10 @@ public final class MazeGenerationController {
                     "Maze generated, but finalization failed: " + ex.getMessage()
             );
         }
+        finally {
+            generationRunning.set(false);
+            generationPaused.set(false);
+        }
     }
 
     // GENERATION FAILURE
@@ -754,6 +807,8 @@ public final class MazeGenerationController {
 
         if (animationTimeline == timeline) {
             animationTimeline = null;
+            generationRunning.set(false);
+            generationPaused.set(false);
         }
 
         LOGGER.log(
