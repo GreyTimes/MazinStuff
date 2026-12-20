@@ -1,4 +1,3 @@
-
 package com.greytimes.mazinstuff.view.shell;
 
 import com.greytimes.mazinstuff.view.rendering.MazeCanvas;
@@ -40,6 +39,7 @@ public final class MazeUIBuilder {
             Button dailyChallengeButton,
             Button copyShareCodeButton,
             Button generateButton,
+            Button stopGenerationButton,
             ToggleButton playModeToggle,
             ToggleButton fogOfWarToggle,
             Slider fogRadiusSlider,
@@ -224,6 +224,10 @@ public final class MazeUIBuilder {
         // TOPOLOGY-DEPENDENT SLIDERS
 
         shapeCombo.valueProperty().addListener((obs, oldTopology, newTopology) -> {
+            if (newTopology == null) {
+                return;
+            }
+
             configureDimensionSliders(
                     newTopology,
                     widthSlider,
@@ -234,6 +238,7 @@ public final class MazeUIBuilder {
                     heightInfo,
                     heightHeaderBox
             );
+
             configureEntranceExitModeOptions(
                     entranceExitModeCombo,
                     newTopology
@@ -267,10 +272,12 @@ public final class MazeUIBuilder {
 
         speedSlider.valueProperty().addListener((obs, oldValue, newValue) -> {
             int value = newValue.intValue();
+
             if (value == 0) {
                 speedSlider.setValue(1);
                 value = 1;
             }
+
             speedLabel.setText("Animation Delay (ms): " + value);
         });
 
@@ -322,6 +329,14 @@ public final class MazeUIBuilder {
         HBox generateBox = new HBox(5, generateButton, genInfo);
         HBox.setHgrow(generateButton, Priority.ALWAYS);
         generateBox.setAlignment(Pos.CENTER_LEFT);
+
+        // STOP GENERATION
+
+        Button stopGenerationButton = new Button("Stop Generation");
+        stopGenerationButton.setMaxWidth(Double.MAX_VALUE);
+        stopGenerationButton.setTooltip(
+                new Tooltip("Stop the currently running maze generation.")
+        );
 
         // SOLUTION
 
@@ -461,31 +476,49 @@ public final class MazeUIBuilder {
         TitledPane generationSection = createSidebarSection(
                 "Maze Generation",
                 createPanel(
-                        new HBox(5, algoHeader, algoInfo),
-                        algorithmCombo,
-                        speedHeaderBox,
-                        speedSlider,
-                        complexityHeaderBox,
-                        complexitySlider,
-                        new HBox(5, seedHeader, seedInfo),
-                        seedTextField,
-                        randomizeSeedButton,
-                        generateBox
-                )
-        );
-
-        TitledPane editorSection = createSidebarSection(
-                "Maze Editor",
-                createPanel(
+                        // TOPOLOGY
                         new HBox(5, shapeHeader, shapeInfo),
                         shapeCombo,
-                        new HBox(5, entranceExitHeader, entranceExitInfo),
-                        entranceExitModeCombo,
-                        openingStatusLabel,
+
+                        // DIMENSIONS
                         widthHeaderBox,
                         widthSlider,
                         heightHeaderBox,
-                        heightSlider
+                        heightSlider,
+
+                        // ENTRANCE / EXIT
+                        new HBox(5, entranceExitHeader, entranceExitInfo),
+                        entranceExitModeCombo,
+                        openingStatusLabel,
+
+                        new Separator(),
+
+                        // GENERATION ALGORITHM
+                        new HBox(5, algoHeader, algoInfo),
+                        algorithmCombo,
+
+                        // ANIMATION SPEED
+                        speedHeaderBox,
+                        speedSlider,
+
+                        // COMPLEXITY
+                        complexityHeaderBox,
+                        complexitySlider,
+
+                        new Separator(),
+
+                        // SEED AND SHARING
+                        new HBox(5, seedHeader, seedInfo),
+                        seedTextField,
+                        randomizeSeedButton,
+                        dailyChallengeButton,
+                        copyShareCodeButton,
+
+                        new Separator(),
+
+                        // GENERATION ACTIONS
+                        generateBox,
+                        stopGenerationButton
                 )
         );
 
@@ -525,21 +558,19 @@ public final class MazeUIBuilder {
                         saveBox,
                         loadBox,
                         benchmarkBox,
-                        dailyChallengeButton,
-                        copyShareCodeButton,
                         aboutButton
                 )
         );
 
         Accordion sidebarSections = new Accordion(
                 generationSection,
-                editorSection,
                 solverSection,
                 playSection,
                 appearanceSection,
                 statisticsSection,
                 toolsSection
         );
+
         sidebarSections.setExpandedPane(generationSection);
         sidebarSections.setId("sidebar-navigation");
 
@@ -729,7 +760,7 @@ public final class MazeUIBuilder {
                         shapeCombo, algorithmCombo, solverCombo,
                         widthSlider, entranceExitModeCombo,
                         controlsContainer, mainToolbar, statusBar,
-                        sidebarSections, editorSection, workspaceSplit,
+                        sidebarSections, generationSection, workspaceSplit,
                         expandSidebar
                 )
         );
@@ -769,6 +800,7 @@ public final class MazeUIBuilder {
                 dailyChallengeButton,
                 copyShareCodeButton,
                 generateButton,
+                stopGenerationButton,
                 playModeToggle,
                 fogOfWarToggle,
                 fogRadiusSlider,
