@@ -104,6 +104,18 @@ public final class MazeFileManager {
 
     private final Dependencies dependencies;
 
+    /*
+     * These callbacks are configured by MazeGeneratorApp.
+     *
+     * createDocumentForOpen:
+     * Creates a new document and opens it in a new tab.
+     *
+     * refreshDocumentTabs:
+     * Refreshes tab titles after save/load operations.
+     */
+    private Supplier<MazeDocument> createDocumentForOpen;
+    private Runnable refreshDocumentTabs = () -> { };
+
     // CONSTRUCTOR
 
     public MazeFileManager(Dependencies dependencies) {
@@ -123,7 +135,30 @@ public final class MazeFileManager {
                 "Document replacement callback cannot be null."
         );
 
+        createDocumentForOpen = this::getActiveDocument;
+
         initializeActions();
+    }
+
+    /**
+     * Configures the callbacks used by the tabbed document workspace.
+     *
+     * The original Dependencies record is intentionally unchanged
+     * so existing callers and tests do not need a new constructor.
+     */
+    public void setDocumentTabCallbacks(
+            Supplier<MazeDocument> createDocumentForOpen,
+            Runnable refreshDocumentTabs
+    ) {
+        this.createDocumentForOpen = Objects.requireNonNull(
+                createDocumentForOpen,
+                "Document creation callback cannot be null."
+        );
+
+        this.refreshDocumentTabs = Objects.requireNonNull(
+                refreshDocumentTabs,
+                "Tab refresh callback cannot be null."
+        );
     }
 
     // ACTIVE DOCUMENT
@@ -156,6 +191,28 @@ public final class MazeFileManager {
         dependencies.loadMazeButton().setOnAction(
                 event -> loadLabyrinthFile()
         );
+    }
+
+    /**
+     * Public entry point for the toolbar and menu Open command.
+     */
+    public void openCurrent() {
+        loadLabyrinthFile();
+    }
+
+    /**
+     * Saves the active document using its existing file path,
+     * or asks for a path when it has not been saved before.
+     */
+    public void saveCurrent() {
+        saveLabyrinthFile(false);
+    }
+
+    /**
+     * Always asks for a destination path.
+     */
+    public void saveAsCurrent() {
+        saveLabyrinthFile(true);
     }
 
     // IMAGE EXPORT
@@ -336,40 +393,54 @@ public final class MazeFileManager {
         }
     }
 
-    public void saveCurrent() {
-        saveLabyrinthFile(false);
-    }
-
     // SAVE LABYRINTH
 
     private void saveLabyrinthFile(boolean saveAs) {
+
         MazeDocument document = getActiveDocument();
 
         if (document == null || document.getGrid() == null) {
-            new Alert(Alert.AlertType.WARNING,
-                    "No maze document available to save.", ButtonType.OK).show();
+
+            new Alert(
+                    Alert.AlertType.WARNING,
+                    "No maze document available to save.",
+                    ButtonType.OK
+            ).show();
+
             return;
         }
 
         MazeGrid grid = document.getGrid();
 
-        File file = saveAs ? null :
-                document.getFilePath().map(Path::toFile).orElse(null);
+        File file = saveAs
+                ? null
+                : document.getFilePath()
+                .map(Path::toFile)
+                .orElse(null);
 
         if (file == null) {
+
             FileChooser chooser = new FileChooser();
+
             chooser.setTitle("Save Labyrinth File");
+
             chooser.getExtensionFilters().add(
-                    new FileChooser.ExtensionFilter("Labyrinth Files (*.maze)", "*.maze")
+                    new FileChooser.ExtensionFilter(
+                            "Labyrinth Files (*.maze)",
+                            "*.maze"
+                    )
             );
 
             chooser.setInitialFileName(
                     document.getDisplayName().equals("Untitled")
-                            ? "labyrinth.maze" : document.getDisplayName()
+                            ? "labyrinth.maze"
+                            : document.getDisplayName()
             );
 
             document.getFilePath().ifPresent(path -> {
+
                 Path parent = path.getParent();
+
                 if (parent != null && Files.isDirectory(parent)) {
                     chooser.setInitialDirectory(parent.toFile());
                 }
@@ -378,7 +449,9 @@ public final class MazeFileManager {
             file = chooser.showSaveDialog(dependencies.owner());
         }
 
-        if (file == null) return;
+        if (file == null) {
+            return;
+        }
 
         try {
 
@@ -400,6 +473,7 @@ public final class MazeFileManager {
             // DOCUMENT METADATA
 
             data.put("seed", String.valueOf(document.getSeed()));
+
             data.put(
                     "fogOfWarEnabled",
                     document.isFogOfWarEnabled()
@@ -544,6 +618,8 @@ public final class MazeFileManager {
 
             document.markSaved(file.toPath());
 
+            refreshDocumentTabs.run();
+
             new Alert(
                     Alert.AlertType.INFORMATION,
                     "Labyrinth successfully saved!",
@@ -566,17 +642,16 @@ public final class MazeFileManager {
 
     private void loadLabyrinthFile() {
 
+        /*
+         * Keep the current document as a source of fallback metadata.
+         *
+         * When no tab is open, a temporary document supplies defaults
+         * until the file is validated and the real document is created.
+         */
         MazeDocument document = getActiveDocument();
 
         if (document == null) {
-
-            new Alert(
-                    Alert.AlertType.WARNING,
-                    "No active maze document.",
-                    ButtonType.OK
-            ).show();
-
-            return;
+            document = new MazeDocument();
         }
 
         // FILE CHOOSER
@@ -677,7 +752,9 @@ public final class MazeFileManager {
                 // Backward compatibility with files that do not contain a seed.
                 loadedSeed = document.getSeed();
             } else {
-                throw new IllegalArgumentException("Invalid seed value in .maze file.");
+                throw new IllegalArgumentException(
+                        "Invalid seed value in .maze file."
+                );
             }
 
             boolean loadedFogEnabled =
@@ -934,16 +1011,23 @@ public final class MazeFileManager {
                 }
             }
 
-            // RESET GAMEPLAY BEFORE REPLACING THE DOCUMENT
-
+            /*
+             * The file has now passed validation.
+             *
+             * Create a separate document instead of replacing the
+             * document that was previously active.
+             */
             dependencies.beforeDocumentReplacement().run();
 
-            // UPDATE DOCUMENT
+            document = createDocumentForOpen.get();
 
-            /*
-             * setGrid resets the old player and solution state.
-             * The new settings and file metadata belong to this document.
-             */
+            if (document == null) {
+                throw new IllegalStateException(
+                        "Could not create a document for the opened maze."
+                );
+            }
+
+            // UPDATE NEW DOCUMENT
 
             document.setGrid(loadedGrid);
 
@@ -1074,6 +1158,8 @@ public final class MazeFileManager {
             // RECORD SUCCESSFUL LOAD
 
             document.markSaved(file.toPath());
+
+            refreshDocumentTabs.run();
 
             // SUCCESS
 

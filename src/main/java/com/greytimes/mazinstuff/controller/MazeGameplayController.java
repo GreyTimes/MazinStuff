@@ -82,16 +82,10 @@ public final class MazeGameplayController {
 
     // ACTIVE DOCUMENT ACCESS
 
-    /**
-     * Returns the currently active maze document.
-     */
     private MazeDocument getActiveDocument() {
         return dependencies.documentSupplier().get();
     }
 
-    /**
-     * Returns the grid belonging to the active document.
-     */
     private MazeGrid getActiveGrid() {
 
         MazeDocument document = getActiveDocument();
@@ -101,9 +95,6 @@ public final class MazeGameplayController {
                 : document.getGrid();
     }
 
-    /**
-     * Returns the player belonging to the active document.
-     */
     private Player getActivePlayer() {
 
         MazeDocument document = getActiveDocument();
@@ -113,9 +104,6 @@ public final class MazeGameplayController {
                 : document.getPlayer();
     }
 
-    /**
-     * Returns the active document's fog-of-war setting.
-     */
     private boolean isFogOfWarEnabled() {
 
         MazeDocument document = getActiveDocument();
@@ -124,9 +112,6 @@ public final class MazeGameplayController {
                 && document.isFogOfWarEnabled();
     }
 
-    /**
-     * Returns the active document's fog visibility radius.
-     */
     private int getDocumentFogRadius() {
 
         MazeDocument document = getActiveDocument();
@@ -167,6 +152,7 @@ public final class MazeGameplayController {
                     int radius = Math.max(1, newValue.intValue());
 
                     document.setFogRadius(radius);
+                    document.markModified();
 
                     MazeGrid grid = document.getGrid();
 
@@ -276,6 +262,7 @@ public final class MazeGameplayController {
             boolean active = toggle.isSelected();
 
             document.setFogOfWarEnabled(active);
+            document.markModified();
 
             int radius = document.getFogRadius();
 
@@ -320,6 +307,8 @@ public final class MazeGameplayController {
                     active,
                     radius
             );
+
+            dependencies.updateStatistics().accept(-1);
         });
     }
 
@@ -550,6 +539,12 @@ public final class MazeGameplayController {
                 selectedEnd
         );
 
+        MazeDocument document = getActiveDocument();
+
+        if (document != null) {
+            document.markModified();
+        }
+
         customStartCell = null;
 
         customSelectionActive = false;
@@ -728,14 +723,12 @@ public final class MazeGameplayController {
         return best;
     }
 
-    // --------------------------------------------------
     // POLAR KEYBOARD MOVEMENT
     //
     // W = outward
     // S = inward
     // A = counterclockwise
     // D = clockwise
-    // --------------------------------------------------
 
     private Cell findPolarKeyboardNeighbor(
             Cell current,
@@ -857,12 +850,10 @@ public final class MazeGameplayController {
         return best;
     }
 
-    // --------------------------------------------------
     // HEXAGONAL / TRIANGULAR KEYBOARD MOVEMENT
     //
     // WASD: main screen directions
     // Q/E/Z/C: diagonal directions
-    // --------------------------------------------------
 
     private Cell findPolygonKeyboardNeighbor(
             Cell current,
@@ -962,10 +953,34 @@ public final class MazeGameplayController {
         );
     }
 
+    /**
+     * Stops temporary gameplay activity before changing tabs.
+     *
+     * Unlike resetForDocumentChange(), this method deliberately
+     * does not reset the document's Player. The player's current
+     * cell and step count therefore remain associated with its
+     * own MazeDocument.
+     */
+    public void deactivateForDocumentSwitch() {
+
+        stopMovementAnimation();
+
+        isPlayMode = false;
+        isPlayerMoving = false;
+        customSelectionActive = false;
+        customStartCell = null;
+
+        dependencies.playModeToggle().setSelected(false);
+        dependencies.playModeToggle().setText("Playable Mode: OFF");
+
+        dependencies.mazeCanvas().setHighlightedCells(List.of());
+        dependencies.mazeCanvas().setHoveredCell(null);
+    }
 
     /**
      * Resets temporary gameplay state before replacing the active
-     * document's grid, for example when loading a maze file.
+     * document's grid, for example when loading a maze into the
+     * same document.
      *
      * Document-owned fog settings are preserved.
      */
@@ -999,8 +1014,6 @@ public final class MazeGameplayController {
         dependencies.showSolutionToggle().setSelected(false);
         dependencies.showSolutionToggle().setText("Show Solution");
     }
-
-
 
     // PLAYER MOVEMENT
 
@@ -1148,8 +1161,8 @@ public final class MazeGameplayController {
 
             isPlayerMoving = false;
 
-            // Do not update another document if the active document
-            // has changed while this animation was running.
+            // Do not update another document if this animation
+            // somehow completes after the active document changed.
 
             if (getActiveDocument() != document) {
                 return;
@@ -1205,6 +1218,7 @@ public final class MazeGameplayController {
         // DISABLE FOG OF WAR
 
         document.setFogOfWarEnabled(false);
+        document.markModified();
 
         if (fogToggle != null) {
 
