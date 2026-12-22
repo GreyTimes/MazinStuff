@@ -22,6 +22,7 @@ import com.greytimes.mazinstuff.view.rendering.MazeCanvas;
 import com.greytimes.mazinstuff.view.rendering.RectangularRenderer;
 import com.greytimes.mazinstuff.view.rendering.TriangularRenderer;
 
+import com.greytimes.mazinstuff.view.shell.MazeApplicationCommandManager;
 import com.greytimes.mazinstuff.view.shell.MazeDocumentTabManager;
 import com.greytimes.mazinstuff.view.shell.MazeFileMenuBuilder;
 import com.greytimes.mazinstuff.view.shell.MazeToolbarBuilder;
@@ -33,6 +34,8 @@ import javafx.animation.PauseTransition;
 
 import javafx.beans.property.SimpleBooleanProperty;
 
+import javafx.scene.Node;
+import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
@@ -40,11 +43,10 @@ import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuBar;
 import javafx.scene.control.Slider;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
-
-import javafx.scene.input.KeyEvent;
 
 import javafx.scene.layout.StackPane;
 
@@ -84,6 +86,8 @@ public class MazeGeneratorApp extends javafx.application.Application {
     private MazeDocumentTabManager documentTabManager;
 
     private MazeFileMenuBuilder fileMenuBuilder;
+
+    private MazeApplicationCommandManager applicationCommands;
 
     // APPLICATION WINDOW
 
@@ -223,8 +227,6 @@ public class MazeGeneratorApp extends javafx.application.Application {
         Slider fogRadiusSlider = controls.fogRadiusSlider();
 
         // BUTTONS
-
-        Button generateBtn = controls.generateButton();
 
         Button exportBtn = controls.exportButton();
 
@@ -486,101 +488,6 @@ public class MazeGeneratorApp extends javafx.application.Application {
                         refreshDocumentTabTitles();
                     }
                 }
-        );
-
-        // TOOLBAR COMMANDS
-
-        MazeToolbarBuilder.Commands commands =
-                controls.commands();
-
-        commands.newMaze().setOnAction(
-                event -> createNewDocument()
-        );
-
-        commands.open().setOnAction(
-                event -> fileManager.openCurrent()
-        );
-
-        commands.save().setOnAction(
-                event -> fileManager.saveCurrent()
-        );
-
-        commands.saveAs().setOnAction(
-                event -> fileManager.saveAsCurrent()
-        );
-
-        commands.generate().setOnAction(
-                event -> generateBtn.fire()
-        );
-
-        commands.pause().setOnAction(
-                event -> generationController.pauseGeneration()
-        );
-
-        commands.resume().setOnAction(
-                event -> generationController.resumeGeneration()
-        );
-
-        commands.stop().setOnAction(
-                event -> generationController.stopGeneration()
-        );
-
-        commands.zoomIn().setOnAction(
-                event -> getActiveCanvas().zoomIn()
-        );
-
-        commands.zoomOut().setOnAction(
-                event -> getActiveCanvas().zoomOut()
-        );
-
-        commands.fit().setOnAction(
-                event -> getActiveCanvas().fitToView()
-        );
-
-        // ENABLE COMMANDS ACCORDING TO THE ACTIVE DOCUMENT
-
-        var running =
-                generationController.generationRunningProperty();
-
-        var paused =
-                generationController.generationPausedProperty();
-
-        var hasMaze = activeDocumentHasMaze;
-
-        commands.pause().disableProperty().bind(
-                running.not().or(paused)
-        );
-
-        commands.resume().disableProperty().bind(
-                running.not().or(paused.not())
-        );
-
-        commands.stop().disableProperty().bind(
-                running.not()
-        );
-
-        commands.save().disableProperty().bind(
-                hasMaze.not()
-        );
-
-        commands.saveAs().disableProperty().bind(
-                hasMaze.not()
-        );
-
-        commands.zoomIn().disableProperty().bind(
-                hasMaze.not()
-        );
-
-        commands.zoomOut().disableProperty().bind(
-                hasMaze.not()
-        );
-
-        commands.fit().disableProperty().bind(
-                hasMaze.not()
-        );
-
-        commands.generate().disableProperty().bind(
-                running.or(activeDocumentAvailable.not())
         );
 
         // SHOW SOLUTION
@@ -861,25 +768,6 @@ public class MazeGeneratorApp extends javafx.application.Application {
             );
         });
 
-        // GENERATE ACTION
-
-        generateBtn.setOnAction(event -> {
-
-            saveCurrentGenerationSettings(
-                    widthSlider,
-                    heightSlider,
-                    complexitySlider
-            );
-
-            startGenerationAnimation(
-                    (int) widthSlider.getValue(),
-                    (int) heightSlider.getValue(),
-                    speedSlider.getValue(),
-                    complexitySlider.getValue() / 100.0,
-                    algorithmCombo.getValue()
-            );
-        });
-
         // INITIALIZE DOCUMENT TABS
 
         documentTabManager = new MazeDocumentTabManager(
@@ -957,6 +845,20 @@ public class MazeGeneratorApp extends javafx.application.Application {
                 fileMenuBuilder::refreshRecentFiles
         );
 
+        // CENTRALIZED APPLICATION COMMANDS / KEYBOARD SHORTCUTS
+
+        initializeApplicationCommands(
+                scene,
+                controls.commands(),
+                controls.generateButton(),
+                controls.loadMazeButton(),
+                controls.saveMazeButton(),
+                widthSlider,
+                heightSlider,
+                speedSlider,
+                complexitySlider
+        );
+
         // WINDOW CLOSE CONFIRMATION
 
         primaryStage.setOnCloseRequest(event -> {
@@ -968,23 +870,323 @@ public class MazeGeneratorApp extends javafx.application.Application {
             }
         });
 
-        // TAB KEYBOARD SHORTCUTS
-
-        scene.addEventFilter(
-                KeyEvent.KEY_PRESSED,
-                event -> {
-
-                    if (documentTabManager.handleKeyboardShortcut(event)) {
-                        event.consume();
-                    }
-                }
-        );
-
         // SHOW WINDOW
 
         primaryStage.setScene(scene);
 
         primaryStage.show();
+    }
+
+    // CENTRALIZED APPLICATION COMMANDS
+
+    /**
+     * Registers application operations once, then connects the existing
+     * toolbar/menu command controls and the Scene keyboard filter to them.
+     *
+     * The controls passed to MazeMenuBarBuilder are the same Button instances
+     * used by the toolbar. Their menu actions therefore reach these handlers
+     * through the same command adapters rather than duplicating operations.
+     */
+    private void initializeApplicationCommands(
+            Scene scene,
+            MazeToolbarBuilder.Commands toolbarCommands,
+            Button generateButton,
+            Button loadMazeButton,
+            Button saveMazeButton,
+            Slider widthSlider,
+            Slider heightSlider,
+            Slider speedSlider,
+            Slider complexitySlider
+    ) {
+        applicationCommands = new MazeApplicationCommandManager();
+
+        applicationCommands.register(
+                MazeApplicationCommandManager.CommandId.NEW_MAZE,
+                "New Maze",
+                this::createNewDocument
+        );
+
+        applicationCommands.register(
+                MazeApplicationCommandManager.CommandId.OPEN_MAZE,
+                "Open Maze",
+                fileManager::openCurrent
+        );
+
+        applicationCommands.register(
+                MazeApplicationCommandManager.CommandId.SAVE,
+                "Save",
+                fileManager::saveCurrent,
+                activeDocumentHasMaze::get
+        );
+
+        applicationCommands.register(
+                MazeApplicationCommandManager.CommandId.SAVE_AS,
+                "Save As",
+                fileManager::saveAsCurrent,
+                activeDocumentHasMaze::get
+        );
+
+        applicationCommands.register(
+                MazeApplicationCommandManager.CommandId.CLOSE_CURRENT_TAB,
+                "Close Current Tab",
+                documentTabManager::closeCurrentDocument,
+                documentTabManager::canCloseCurrentDocument
+        );
+
+        applicationCommands.register(
+                MazeApplicationCommandManager.CommandId.NEXT_DOCUMENT,
+                "Next Document",
+                documentTabManager::selectNextDocument,
+                documentTabManager::canNavigateDocuments
+        );
+
+        applicationCommands.register(
+                MazeApplicationCommandManager.CommandId.PREVIOUS_DOCUMENT,
+                "Previous Document",
+                documentTabManager::selectPreviousDocument,
+                documentTabManager::canNavigateDocuments
+        );
+
+        applicationCommands.register(
+                MazeApplicationCommandManager.CommandId.ZOOM_IN,
+                "Zoom In",
+                () -> getActiveCanvas().zoomIn(),
+                activeDocumentHasMaze::get
+        );
+
+        applicationCommands.register(
+                MazeApplicationCommandManager.CommandId.ZOOM_OUT,
+                "Zoom Out",
+                () -> getActiveCanvas().zoomOut(),
+                activeDocumentHasMaze::get
+        );
+
+        applicationCommands.register(
+                MazeApplicationCommandManager.CommandId.RESET_ZOOM,
+                "Reset Zoom",
+                () -> getActiveCanvas().resetZoom(),
+                activeDocumentHasMaze::get
+        );
+
+        applicationCommands.register(
+                MazeApplicationCommandManager.CommandId.FULLSCREEN,
+                "Toggle Fullscreen",
+                () -> primaryStage.setFullScreen(!primaryStage.isFullScreen())
+        );
+
+        applicationCommands.register(
+                MazeApplicationCommandManager.CommandId.GENERATE,
+                "Generate Maze",
+                () -> {
+
+                    saveCurrentGenerationSettings(
+                            widthSlider,
+                            heightSlider,
+                            complexitySlider
+                    );
+
+                    startGenerationAnimation(
+                            (int) widthSlider.getValue(),
+                            (int) heightSlider.getValue(),
+                            speedSlider.getValue(),
+                            complexitySlider.getValue() / 100.0,
+                            algorithmCombo.getValue()
+                    );
+                },
+                () -> activeDocumentAvailable.get()
+                        && !generationController.isGenerationRunning()
+        );
+
+        applicationCommands.register(
+                MazeApplicationCommandManager.CommandId.PAUSE_GENERATION,
+                "Pause Generation",
+                generationController::pauseGeneration,
+                () -> generationController.isGenerationRunning()
+                        && !generationController.generationPausedProperty().get()
+        );
+
+        applicationCommands.register(
+                MazeApplicationCommandManager.CommandId.RESUME_GENERATION,
+                "Resume Generation",
+                generationController::resumeGeneration,
+                () -> generationController.isGenerationRunning()
+                        && generationController.generationPausedProperty().get()
+        );
+
+        applicationCommands.register(
+                MazeApplicationCommandManager.CommandId.STOP_GENERATION,
+                "Stop Generation",
+                generationController::stopGeneration,
+                generationController::isGenerationRunning
+        );
+
+        // BIND TOOLBAR CONTROLS TO CENTRAL COMMANDS
+
+        applicationCommands.bindButton(
+                MazeApplicationCommandManager.CommandId.NEW_MAZE,
+                toolbarCommands.newMaze()
+        );
+
+        applicationCommands.bindButton(
+                MazeApplicationCommandManager.CommandId.OPEN_MAZE,
+                toolbarCommands.open()
+        );
+
+        applicationCommands.bindButton(
+                MazeApplicationCommandManager.CommandId.SAVE,
+                toolbarCommands.save()
+        );
+
+        applicationCommands.bindButton(
+                MazeApplicationCommandManager.CommandId.SAVE_AS,
+                toolbarCommands.saveAs()
+        );
+
+        applicationCommands.bindButton(
+                MazeApplicationCommandManager.CommandId.GENERATE,
+                toolbarCommands.generate()
+        );
+
+        applicationCommands.bindButton(
+                MazeApplicationCommandManager.CommandId.PAUSE_GENERATION,
+                toolbarCommands.pause()
+        );
+
+        applicationCommands.bindButton(
+                MazeApplicationCommandManager.CommandId.RESUME_GENERATION,
+                toolbarCommands.resume()
+        );
+
+        applicationCommands.bindButton(
+                MazeApplicationCommandManager.CommandId.STOP_GENERATION,
+                toolbarCommands.stop()
+        );
+
+        applicationCommands.bindButton(
+                MazeApplicationCommandManager.CommandId.ZOOM_IN,
+                toolbarCommands.zoomIn()
+        );
+
+        applicationCommands.bindButton(
+                MazeApplicationCommandManager.CommandId.ZOOM_OUT,
+                toolbarCommands.zoomOut()
+        );
+
+        applicationCommands.bindButton(
+                MazeApplicationCommandManager.CommandId.RESET_ZOOM,
+                toolbarCommands.fit()
+        );
+
+        // BIND SIDEBAR CONTROLS TO THE SAME COMMANDS
+
+        applicationCommands.bindButton(
+                MazeApplicationCommandManager.CommandId.GENERATE,
+                generateButton
+        );
+
+        applicationCommands.bindButton(
+                MazeApplicationCommandManager.CommandId.OPEN_MAZE,
+                loadMazeButton
+        );
+
+        applicationCommands.bindButton(
+                MazeApplicationCommandManager.CommandId.SAVE,
+                saveMazeButton
+        );
+
+        // ENABLE / DISABLE CONTROLS ACCORDING TO APPLICATION STATE
+
+        var running = generationController.generationRunningProperty();
+
+        var paused = generationController.generationPausedProperty();
+
+        var hasMaze = activeDocumentHasMaze;
+
+        toolbarCommands.pause().disableProperty().bind(
+                running.not().or(paused)
+        );
+
+        toolbarCommands.resume().disableProperty().bind(
+                running.not().or(paused.not())
+        );
+
+        toolbarCommands.stop().disableProperty().bind(
+                running.not()
+        );
+
+        toolbarCommands.save().disableProperty().bind(
+                hasMaze.not()
+        );
+
+        toolbarCommands.saveAs().disableProperty().bind(
+                hasMaze.not()
+        );
+
+        toolbarCommands.zoomIn().disableProperty().bind(
+                hasMaze.not()
+        );
+
+        toolbarCommands.zoomOut().disableProperty().bind(
+                hasMaze.not()
+        );
+
+        toolbarCommands.fit().disableProperty().bind(
+                hasMaze.not()
+        );
+
+        toolbarCommands.generate().disableProperty().bind(
+                running.or(activeDocumentAvailable.not())
+        );
+
+        generateButton.disableProperty().bind(
+                running.or(activeDocumentAvailable.not())
+        );
+
+        saveMazeButton.disableProperty().bind(
+                hasMaze.not()
+        );
+
+        // BIND MENU ITEMS TO THE SAME COMMANDS
+
+        MenuBar menuBar = findMenuBar(scene.getRoot());
+
+        if (menuBar == null) {
+            throw new IllegalStateException(
+                    "The application menu bar could not be found in the scene graph."
+            );
+        }
+
+        applicationCommands.bindMenuBar(menuBar);
+
+        // REGISTER AND INSTALL KEYBOARD SHORTCUTS
+
+        applicationCommands.registerDefaultShortcuts();
+
+        applicationCommands.install(scene);
+    }
+
+    /**
+     * Finds the MenuBar in the scene graph without relying on CSS lookup.
+     */
+    private MenuBar findMenuBar(Node node) {
+
+        if (node instanceof MenuBar menuBar) {
+            return menuBar;
+        }
+
+        if (node instanceof Parent parent) {
+
+            for (Node child : parent.getChildrenUnmodifiable()) {
+
+                MenuBar found = findMenuBar(child);
+
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+
+        return null;
     }
 
     // FILE MENU EXIT
@@ -1131,6 +1333,7 @@ public class MazeGeneratorApp extends javafx.application.Application {
         }
 
         activeDocumentAvailable.set(document != null);
+
         activeDocumentHasMaze.set(
                 document != null && document.getGrid() != null
         );
@@ -1502,7 +1705,9 @@ public class MazeGeneratorApp extends javafx.application.Application {
         if (documentTabManager == null) {
             return mazeCanvas;
         }
+
         MazeDocument document = getActiveDocument();
+
         return document == null
                 ? documentTabManager.getCanvasForActivePane()
                 : documentTabManager.getCanvasForDocument(document);
@@ -1642,6 +1847,7 @@ public class MazeGeneratorApp extends javafx.application.Application {
     private void updateStatistics(int pathLength) {
 
         MazeGrid grid = getActiveGrid();
+
         activeDocumentHasMaze.set(grid != null);
 
         if (grid == null) {

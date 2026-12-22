@@ -934,53 +934,75 @@ public final class MazeDocumentTabManager {
     }
 
     // -----------------------------------------------------------------
-    // KEYBOARD SHORTCUTS
+    // DOCUMENT COMMAND API
     // -----------------------------------------------------------------
 
-    /**
-     * Ctrl+Tab / Ctrl+Shift+Tab: next / previous tab in active pane.
-     * Ctrl+PageDown / Ctrl+PageUp: next / previous tab in active pane.
-     * Ctrl+W: close the selected document in the active pane.
-     */
-    public boolean handleKeyboardShortcut(KeyEvent event) {
-        if (event == null || !event.isControlDown() || activePane == null) {
-            return false;
-        }
-        if (activePane.tabs.isEmpty()) {
-            return false;
-        }
-
-        KeyCode code = event.getCode();
-        if (code == KeyCode.TAB) {
-            selectRelativeTab(activePane, event.isShiftDown() ? -1 : 1);
-            return true;
-        }
-        if (code == KeyCode.PAGE_DOWN) {
-            selectRelativeTab(activePane, 1);
-            return true;
-        }
-        if (code == KeyCode.PAGE_UP) {
-            selectRelativeTab(activePane, -1);
-            return true;
-        }
-        if (code == KeyCode.W && !event.isShiftDown()) {
-            closeDocument(activePane.displayedDocument);
-            return true;
-        }
-        return false;
+    /** Returns whether the active pane has a document that can be closed. */
+    public boolean canCloseCurrentDocument() {
+        return activePane != null
+                && activePane.displayedDocument != null;
     }
 
-    private void selectRelativeTab(PaneState pane, int direction) {
-        int count = pane.tabPane.getTabs().size();
-        if (count == 0) {
-            return;
+    /**
+     * Returns whether next/previous document navigation is meaningful in
+     * the currently focused pane.
+     *
+     * Navigation intentionally stays pane-local so shortcuts never switch
+     * focus to a different split workspace.
+     */
+    public boolean canNavigateDocuments() {
+        return activePane != null
+                && activePane.tabPane.getTabs().size() > 1;
+    }
+
+    /** Closes the selected document in the currently focused pane. */
+    public boolean closeCurrentDocument() {
+        return closeDocument(
+                activePane == null ? null : activePane.displayedDocument
+        );
+    }
+
+    /** Selects the next tab in the currently focused pane, wrapping at the end. */
+    public boolean selectNextDocument() {
+        return selectRelativeTab(activePane, 1);
+    }
+
+    /** Selects the previous tab in the currently focused pane, wrapping at the beginning. */
+    public boolean selectPreviousDocument() {
+        return selectRelativeTab(activePane, -1);
+    }
+
+    private boolean selectRelativeTab(PaneState pane, int direction) {
+
+        if (pane == null) {
+            return false;
         }
-        int currentIndex = pane.tabPane.getSelectionModel().getSelectedIndex();
+
+        int count = pane.tabPane.getTabs().size();
+
+        if (count < 2) {
+            return false;
+        }
+
+        int currentIndex =
+                pane.tabPane.getSelectionModel().getSelectedIndex();
+
         if (currentIndex < 0) {
             currentIndex = 0;
         }
-        int nextIndex = Math.floorMod(currentIndex + direction, count);
+
+        int nextIndex = Math.floorMod(
+                currentIndex + direction,
+                count
+        );
+
+        if (nextIndex == currentIndex) {
+            return false;
+        }
+
         pane.tabPane.getSelectionModel().select(nextIndex);
+
+        return true;
     }
 
     // -----------------------------------------------------------------

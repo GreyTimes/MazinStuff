@@ -366,7 +366,7 @@ public final class MazeFileMenuBuilder {
         KeyCombination.Modifier[] allModifiers =
                 new KeyCombination.Modifier[modifiers.length + 1];
 
-        allModifiers[0] = KeyCombination.SHORTCUT_DOWN;
+        allModifiers[0] = KeyCombination.CONTROL_DOWN;
 
         System.arraycopy(
                 modifiers,
