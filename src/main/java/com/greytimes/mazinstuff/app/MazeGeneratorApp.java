@@ -98,6 +98,9 @@ public class MazeGeneratorApp extends javafx.application.Application {
     private final SimpleBooleanProperty activeDocumentAvailable =
             new SimpleBooleanProperty(false);
 
+    private final SimpleBooleanProperty activeDocumentHasMaze =
+            new SimpleBooleanProperty(false);
+
     private boolean synchronizingDocumentControls;
 
     private Label statsLabel;
@@ -523,15 +526,15 @@ public class MazeGeneratorApp extends javafx.application.Application {
         );
 
         commands.zoomIn().setOnAction(
-                event -> mazeCanvas.zoomIn()
+                event -> getActiveCanvas().zoomIn()
         );
 
         commands.zoomOut().setOnAction(
-                event -> mazeCanvas.zoomOut()
+                event -> getActiveCanvas().zoomOut()
         );
 
         commands.fit().setOnAction(
-                event -> mazeCanvas.fitToView()
+                event -> getActiveCanvas().fitToView()
         );
 
         // ENABLE COMMANDS ACCORDING TO THE ACTIVE DOCUMENT
@@ -542,8 +545,7 @@ public class MazeGeneratorApp extends javafx.application.Application {
         var paused =
                 generationController.generationPausedProperty();
 
-        var hasMaze =
-                mazeCanvas.gridProperty().isNotNull();
+        var hasMaze = activeDocumentHasMaze;
 
         commands.pause().disableProperty().bind(
                 running.not().or(paused)
@@ -753,92 +755,81 @@ public class MazeGeneratorApp extends javafx.application.Application {
 
         resizeDebouncer.setOnFinished(event -> {
 
-            double availableWidth = Math.max(
-                    100,
-                    workspaceContainer.getWidth() - 30
-            );
+            for (MazeCanvas canvas : getWorkspaceCanvases()) {
 
-            double availableHeight = Math.max(
-                    100,
-                    workspaceContainer.getHeight() - 60
-            );
+                MazeDocument document =
+                        documentTabManager == null
+                                ? getActiveDocument()
+                                : documentTabManager.getDocumentForCanvas(canvas);
 
-            double renderWidth = availableWidth;
+                if (document == null || canvas.getParent() == null) {
+                    continue;
+                }
 
-            double renderHeight = availableHeight;
+                javafx.geometry.Bounds viewport =
+                        canvas.getParent().getLayoutBounds();
 
-            MazeGrid grid = getActiveGrid();
+                double availableWidth = Math.max(
+                        100.0,
+                        viewport.getWidth() - 30.0
+                );
 
-            if (grid != null
-                    && grid.getTopology() == TopologyType.RECTANGULAR) {
+                double availableHeight = Math.max(
+                        100.0,
+                        viewport.getHeight() - 60.0
+                );
 
-                double gridAspect =
-                        grid.cols / (double) Math.max(1, grid.rows);
+                MazeGrid grid = document.getGrid();
 
-                if (availableWidth / availableHeight > gridAspect) {
+                double renderWidth = availableWidth;
+                double renderHeight = availableHeight;
 
-                    renderWidth = availableHeight * gridAspect;
+                if (grid != null
+                        && grid.getTopology() == TopologyType.RECTANGULAR) {
+
+                    double gridAspect =
+                            grid.cols / (double) Math.max(1, grid.rows);
+
+                    if (availableWidth / availableHeight > gridAspect) {
+                        renderWidth = availableHeight * gridAspect;
+                    } else {
+                        renderHeight = availableWidth / gridAspect;
+                    }
 
                 } else {
 
-                    renderHeight = availableWidth / gridAspect;
+                    double size = Math.min(availableWidth, availableHeight);
+                    renderWidth = size;
+                    renderHeight = size;
                 }
 
-            } else {
+                canvas.resizeCanvas(renderWidth, renderHeight);
 
-                double size = Math.min(
-                        availableWidth,
-                        availableHeight
-                );
-
-                renderWidth = size;
-
-                renderHeight = size;
-            }
-
-            mazeCanvas.resizeCanvas(
-                    renderWidth,
-                    renderHeight
-            );
-
-            if (grid != null) {
+                if (grid == null) {
+                    continue;
+                }
 
                 if (grid.getTopology() == TopologyType.RECTANGULAR) {
 
-                    double cellWidth =
-                            renderWidth / Math.max(1, grid.cols);
-
-                    double cellHeight =
-                            renderHeight / Math.max(1, grid.rows);
+                    double cellWidth = renderWidth / Math.max(1, grid.cols);
+                    double cellHeight = renderHeight / Math.max(1, grid.rows);
 
                     for (com.greytimes.mazinstuff.model.grid.Cell cell :
                             grid.getAllCells()) {
-
-                        cell.screenX =
-                                (cell.x + 0.5) * cellWidth;
-
-                        cell.screenY =
-                                (cell.y + 0.5) * cellHeight;
+                        cell.screenX = (cell.x + 0.5) * cellWidth;
+                        cell.screenY = (cell.y + 0.5) * cellHeight;
                     }
 
                 } else if (grid.isCircular()) {
 
-                    grid.layoutCircularGrid(
-                            renderWidth,
-                            renderHeight,
-                            0.0
-                    );
+                    grid.layoutCircularGrid(renderWidth, renderHeight, 0.0);
 
                 } else if (grid.isPolygonal()) {
 
-                    grid.layoutPolygonGrid(
-                            renderWidth,
-                            renderHeight,
-                            0.0
-                    );
+                    grid.layoutPolygonGrid(renderWidth, renderHeight, 0.0);
                 }
 
-                mazeCanvas.draw();
+                canvas.draw();
             }
         });
 
@@ -895,9 +886,7 @@ public class MazeGeneratorApp extends javafx.application.Application {
                 workspaceManager,
                 mazeCanvas,
                 workspaceContainer,
-
                 this::beforeDocumentSwitch,
-
                 document -> displayDocument(
                         document,
                         widthSlider,
@@ -906,8 +895,34 @@ public class MazeGeneratorApp extends javafx.application.Application {
                         fogRadiusSlider,
                         resizeDebouncer::playFromStart
                 ),
-
                 this::confirmDocumentClose
+        );
+
+        // Every pane has its own canvas, but the application controllers
+        // remain shared and resolve the target canvas by document ID.
+        documentTabManager.setCanvasCreatedCallback(canvas -> {
+            canvas.setThemeConfig(themeConfig);
+            canvas.setDarkMode(themeConfig.isDarkMode());
+            gameplayController.registerCanvas(canvas);
+        });
+
+        generationController.setCanvasResolver(
+                documentTabManager::getCanvasForDocument
+        );
+        gameplayController.setCanvasResolver(
+                documentTabManager::getCanvasForDocument
+        );
+        generationController.setDocumentDisplayedPredicate(
+                documentTabManager::isDocumentDisplayed
+        );
+        gameplayController.setDocumentDisplayedPredicate(
+                documentTabManager::isDocumentDisplayed
+        );
+        fileManager.setCanvasResolver(
+                documentTabManager::getCanvasForDocument
+        );
+        documentTabManager.setWorkspaceResizedCallback(
+                resizeDebouncer::playFromStart
         );
 
         // DOCUMENT RESOURCE CLEANUP
@@ -1107,7 +1122,18 @@ public class MazeGeneratorApp extends javafx.application.Application {
             Runnable resizeWorkspace
     ) {
 
+        MazeCanvas canvas = document == null
+                ? getActiveCanvas()
+                : documentTabManager.getCanvasForDocument(document);
+
+        if (canvas == null) {
+            return;
+        }
+
         activeDocumentAvailable.set(document != null);
+        activeDocumentHasMaze.set(
+                document != null && document.getGrid() != null
+        );
 
         // UPDATE CONTROLLER ACTIVE-DOCUMENT PROPERTIES FIRST
 
@@ -1165,27 +1191,27 @@ public class MazeGeneratorApp extends javafx.application.Application {
                 synchronizingDocumentControls = false;
             }
 
-            mazeCanvas.setRenderer(
+            canvas.setRenderer(
                     new RectangularRenderer()
             );
 
-            mazeCanvas.batchUpdate(() -> {
+            canvas.batchUpdate(() -> {
 
-                mazeCanvas.setGrid(null);
+                canvas.setGrid(null);
 
-                mazeCanvas.setSolvedPath(null);
+                canvas.setSolvedPath(null);
 
-                mazeCanvas.setCurrentHead(null);
+                canvas.setCurrentHead(null);
 
-                mazeCanvas.setPlayerCell(null);
+                canvas.setPlayerCell(null);
 
-                mazeCanvas.setFogOfWarActive(false, 2);
+                canvas.setFogOfWarActive(false, 2);
 
-                mazeCanvas.clearPlayerScreenPosition();
+                canvas.clearPlayerScreenPosition();
 
-                mazeCanvas.setHighlightedCells(List.of());
+                canvas.setHighlightedCells(List.of());
 
-                mazeCanvas.setHoveredCell(null);
+                canvas.setHoveredCell(null);
             });
 
             statsLabel.setText(
@@ -1221,36 +1247,36 @@ public class MazeGeneratorApp extends javafx.application.Application {
                 ? grid.getTopology()
                 : document.getGenerationSettings().topology();
 
-        setRendererForTopology(topology);
+        setRendererForTopology(canvas, topology);
 
         // RESTORE CANVAS STATE
 
-        mazeCanvas.batchUpdate(() -> {
+        canvas.batchUpdate(() -> {
 
-            mazeCanvas.setGrid(grid);
+            canvas.setGrid(grid);
 
-            mazeCanvas.setSolvedPath(
+            canvas.setSolvedPath(
                     document.getSolutionPath()
             );
 
-            mazeCanvas.setCurrentHead(
+            canvas.setCurrentHead(
                     document.getGenerationHead()
             );
 
-            mazeCanvas.setPlayerCell(
+            canvas.setPlayerCell(
                     document.getPlayer().getCurrentCell()
             );
 
-            mazeCanvas.setFogOfWarActive(
+            canvas.setFogOfWarActive(
                     document.isFogOfWarEnabled(),
                     document.getFogRadius()
             );
 
-            mazeCanvas.clearPlayerScreenPosition();
+            canvas.clearPlayerScreenPosition();
 
-            mazeCanvas.setHighlightedCells(List.of());
+            canvas.setHighlightedCells(List.of());
 
-            mazeCanvas.setHoveredCell(null);
+            canvas.setHoveredCell(null);
         });
 
         // RESTORE SOLUTION VISIBILITY
@@ -1385,29 +1411,15 @@ public class MazeGeneratorApp extends javafx.application.Application {
         }
     }
 
-    private void setRendererForTopology(TopologyType topology) {
-
+    private void setRendererForTopology(
+            MazeCanvas canvas,
+            TopologyType topology
+    ) {
         switch (topology) {
-
-            case RECTANGULAR ->
-                    mazeCanvas.setRenderer(
-                            new RectangularRenderer()
-                    );
-
-            case CIRCULAR ->
-                    mazeCanvas.setRenderer(
-                            new CircularRenderer()
-                    );
-
-            case HEXAGONAL ->
-                    mazeCanvas.setRenderer(
-                            new HexagonalRenderer()
-                    );
-
-            case TRIANGULAR ->
-                    mazeCanvas.setRenderer(
-                            new TriangularRenderer()
-                    );
+            case RECTANGULAR -> canvas.setRenderer(new RectangularRenderer());
+            case CIRCULAR -> canvas.setRenderer(new CircularRenderer());
+            case HEXAGONAL -> canvas.setRenderer(new HexagonalRenderer());
+            case TRIANGULAR -> canvas.setRenderer(new TriangularRenderer());
         }
     }
 
@@ -1481,7 +1493,25 @@ public class MazeGeneratorApp extends javafx.application.Application {
     // WORKSPACE ACCESS
 
     private MazeDocument getActiveDocument() {
-        return workspaceManager.getActiveDocument();
+        return documentTabManager == null
+                ? workspaceManager.getActiveDocument()
+                : documentTabManager.getDisplayedDocument();
+    }
+
+    private MazeCanvas getActiveCanvas() {
+        if (documentTabManager == null) {
+            return mazeCanvas;
+        }
+        MazeDocument document = getActiveDocument();
+        return document == null
+                ? documentTabManager.getCanvasForActivePane()
+                : documentTabManager.getCanvasForDocument(document);
+    }
+
+    private List<MazeCanvas> getWorkspaceCanvases() {
+        return documentTabManager == null
+                ? List.of(mazeCanvas)
+                : documentTabManager.getCanvases();
     }
 
     private MazeGrid getActiveGrid() {
@@ -1528,11 +1558,11 @@ public class MazeGeneratorApp extends javafx.application.Application {
             }
         }
 
-        mazeCanvas.setThemeConfig(themeConfig);
-
-        mazeCanvas.setDarkMode(dark);
-
-        mazeCanvas.draw();
+        for (MazeCanvas canvas : getWorkspaceCanvases()) {
+            canvas.setThemeConfig(themeConfig);
+            canvas.setDarkMode(dark);
+            canvas.draw();
+        }
 
         themeConfig.save();
     }
@@ -1602,7 +1632,7 @@ public class MazeGeneratorApp extends javafx.application.Application {
             document.setSolutionVisible(false);
         }
 
-        mazeCanvas.setSolvedPath(null);
+        getActiveCanvas().setSolvedPath(null);
 
         refreshDocumentTabTitles();
     }
@@ -1612,6 +1642,7 @@ public class MazeGeneratorApp extends javafx.application.Application {
     private void updateStatistics(int pathLength) {
 
         MazeGrid grid = getActiveGrid();
+        activeDocumentHasMaze.set(grid != null);
 
         if (grid == null) {
 
@@ -1649,7 +1680,7 @@ public class MazeGeneratorApp extends javafx.application.Application {
         if (document != null) {
 
             document.setSolutionPath(
-                    mazeCanvas.getSolvedPath()
+                    getActiveCanvas().getSolvedPath()
             );
         }
 

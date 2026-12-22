@@ -41,6 +41,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -73,6 +75,9 @@ public final class MazeGenerationController {
             new HashMap<>();
 
     private final Dependencies dependencies;
+
+    private Function<MazeDocument, MazeCanvas> canvasResolver;
+    private Predicate<MazeDocument> documentDisplayedPredicate;
 
     private MazeDocument displayedDocument;
 
@@ -139,6 +144,41 @@ public final class MazeGenerationController {
                 dependencies.documentSupplier(),
                 "Document supplier cannot be null."
         );
+
+        canvasResolver = ignored -> dependencies.mazeCanvas();
+        documentDisplayedPredicate = document ->
+                document != null && document == dependencies.documentSupplier().get();
+    }
+
+    /**
+     * Allows a document to keep rendering in the canvas belonging to its
+     * current workspace pane. The original constructor remains compatible.
+     */
+    public void setCanvasResolver(Function<MazeDocument, MazeCanvas> resolver) {
+        canvasResolver = Objects.requireNonNull(
+                resolver,
+                "Canvas resolver cannot be null."
+        );
+    }
+
+    /**
+     * Identifies documents whose tabs are currently selected in either pane.
+     * This prevents a hidden tab from drawing into the pane's shared canvas.
+     */
+    public void setDocumentDisplayedPredicate(Predicate<MazeDocument> predicate) {
+        documentDisplayedPredicate = Objects.requireNonNull(
+                predicate,
+                "Document-displayed predicate cannot be null."
+        );
+    }
+
+    private boolean isDocumentDisplayed(MazeDocument document) {
+        return document != null && documentDisplayedPredicate.test(document);
+    }
+
+    private MazeCanvas canvasFor(MazeDocument document) {
+        MazeCanvas canvas = canvasResolver.apply(document);
+        return canvas != null ? canvas : dependencies.mazeCanvas();
     }
 
     // ACTIVE DOCUMENT STATE
@@ -276,6 +316,10 @@ public final class MazeGenerationController {
         document.setGenerationHead(null);
         document.setGenerationStatus(status);
 
+        if (isDocumentDisplayed(document)) {
+            canvasFor(document).setCurrentHead(null);
+        }
+
         if (!isActiveDocument(document)) {
             return;
         }
@@ -283,8 +327,6 @@ public final class MazeGenerationController {
         dependencies.entranceExitModeCombo().setDisable(false);
 
         dependencies.updateCustomSelection().accept(false);
-
-        dependencies.mazeCanvas().setCurrentHead(null);
 
         dependencies.updateStatistics().accept(-1);
 
@@ -315,7 +357,7 @@ public final class MazeGenerationController {
         document.setGenerationStatus("Generation stopped.");
 
         if (isActiveDocument(document)) {
-            dependencies.mazeCanvas().setCurrentHead(null);
+            canvasFor(document).setCurrentHead(null);
             updateActiveProperties(document);
         }
     }
@@ -360,7 +402,7 @@ public final class MazeGenerationController {
             return;
         }
 
-        MazeCanvas mazeCanvas = dependencies.mazeCanvas();
+        MazeCanvas mazeCanvas = canvasFor(document);
 
         ComboBox<TopologyType> shapeCombo =
                 dependencies.shapeCombo();
@@ -524,7 +566,7 @@ public final class MazeGenerationController {
 
             mazeCanvas.batchUpdate(() -> {
 
-                setRenderer(topology);
+                setRenderer(mazeCanvas, topology);
 
                 mazeCanvas.resizeCanvas(
                         renderWidth,
@@ -663,13 +705,11 @@ public final class MazeGenerationController {
 
             document.setGenerationHead(head);
 
-            /*
-             * The task always updates its own document.
-             * It only touches the shared canvas when that document
-             * is currently selected.
-             */
-            if (isActiveDocument(document)) {
-                dependencies.mazeCanvas().setCurrentHead(head);
+            // Each pane shares its canvas across its tabs. Render only when
+            // this document is selected in its pane; hidden tabs retain their
+            // model state and are redrawn when selected again.
+            if (isDocumentDisplayed(document)) {
+                canvasFor(document).setCurrentHead(head);
             }
 
             if (!running) {
@@ -775,45 +815,36 @@ public final class MazeGenerationController {
                 );
             }
 
-            // UPDATE THE SHARED CANVAS ONLY FOR THE ACTIVE DOCUMENT
-
-            if (isActiveDocument(document)) {
-
-                dependencies.mazeCanvas().batchUpdate(() -> {
-
-                    dependencies.mazeCanvas().setCurrentHead(null);
-
-                    dependencies.mazeCanvas().setGrid(grid);
-
-                    dependencies.mazeCanvas().setSolvedPath(
-                            document.getSolutionPath()
-                    );
-
-                    dependencies.mazeCanvas().setPlayerCell(
+            // A selected document in the other pane is still visible and
+            // should keep rendering. A hidden tab must not overwrite the
+            // canvas currently displaying another document in the same pane.
+            if (isDocumentDisplayed(document)) {
+                MazeCanvas documentCanvas = canvasFor(document);
+                documentCanvas.batchUpdate(() -> {
+                    documentCanvas.setCurrentHead(null);
+                    documentCanvas.setGrid(grid);
+                    documentCanvas.setSolvedPath(document.getSolutionPath());
+                    documentCanvas.setPlayerCell(
                             document.getPlayer().getCurrentCell()
                     );
-
-                    dependencies.mazeCanvas().setFogOfWarActive(
+                    documentCanvas.setFogOfWarActive(
                             document.isFogOfWarEnabled(),
                             document.getFogRadius()
                     );
                 });
+            }
 
+            if (isActiveDocument(document)) {
                 dependencies.entranceExitModeCombo().setDisable(false);
+                dependencies.updateCustomSelection().accept(requiresCustomSelection);
 
-                dependencies.updateCustomSelection().accept(
-                        requiresCustomSelection
-                );
-
-                if (document.isPlayModeEnabled()
-                        && !requiresCustomSelection) {
+                if (document.isPlayModeEnabled() && !requiresCustomSelection) {
                     dependencies.spawnPlayer().run();
                 }
 
                 dependencies.openingStatusLabel().setText(
                         document.getGenerationStatus()
                 );
-
                 dependencies.updateStatistics().accept(
                         document.getSolutionPath().size()
                 );
@@ -840,7 +871,9 @@ public final class MazeGenerationController {
 
                 dependencies.updateCustomSelection().accept(false);
 
-                dependencies.mazeCanvas().setCurrentHead(null);
+                if (isDocumentDisplayed(document)) {
+                    canvasFor(document).setCurrentHead(null);
+                }
 
                 dependencies.openingStatusLabel().setText(
                         document.getGenerationStatus()
@@ -893,6 +926,10 @@ public final class MazeGenerationController {
                 exception
         );
 
+        if (isDocumentDisplayed(document)) {
+            canvasFor(document).setCurrentHead(null);
+        }
+
         if (!isActiveDocument(document)) {
             return;
         }
@@ -900,8 +937,6 @@ public final class MazeGenerationController {
         dependencies.entranceExitModeCombo().setDisable(false);
 
         dependencies.updateCustomSelection().accept(false);
-
-        dependencies.mazeCanvas().setCurrentHead(null);
 
         dependencies.updateStatistics().accept(-1);
 
@@ -933,7 +968,7 @@ public final class MazeGenerationController {
 
         if (isActiveDocument(document)) {
 
-            dependencies.mazeCanvas().setSolvedPath(path);
+            canvasFor(document).setSolvedPath(path);
 
             dependencies.updateStatistics().accept(
                     path.size()
@@ -1041,29 +1076,21 @@ public final class MazeGenerationController {
 
     // RENDERER AND GRID LAYOUT
 
-    private void setRenderer(TopologyType topology) {
+    private void setRenderer(MazeCanvas canvas, TopologyType topology) {
 
         switch (topology) {
 
             case RECTANGULAR ->
-                    dependencies.mazeCanvas().setRenderer(
-                            new RectangularRenderer()
-                    );
+                    canvas.setRenderer(new RectangularRenderer());
 
             case CIRCULAR ->
-                    dependencies.mazeCanvas().setRenderer(
-                            new CircularRenderer()
-                    );
+                    canvas.setRenderer(new CircularRenderer());
 
             case HEXAGONAL ->
-                    dependencies.mazeCanvas().setRenderer(
-                            new HexagonalRenderer()
-                    );
+                    canvas.setRenderer(new HexagonalRenderer());
 
             case TRIANGULAR ->
-                    dependencies.mazeCanvas().setRenderer(
-                            new TriangularRenderer()
-                    );
+                    canvas.setRenderer(new TriangularRenderer());
         }
     }
 
@@ -1126,19 +1153,18 @@ public final class MazeGenerationController {
 
         Scene currentScene = mazeCanvas.getScene();
 
-        double availableWidth = currentScene != null
-                ? Math.max(
-                300.0,
-                currentScene.getWidth() - 340.0
-        )
-                : CANVAS_SIZE;
+        // The canvas may occupy only half of the central workspace when
+        // split. Use its actual pane viewport instead of the full scene.
+        double viewportWidth = mazeCanvas.getParent() != null
+                ? mazeCanvas.getParent().getLayoutBounds().getWidth()
+                : currentScene != null ? currentScene.getWidth() - 340.0 : CANVAS_SIZE;
 
-        double availableHeight = currentScene != null
-                ? Math.max(
-                300.0,
-                currentScene.getHeight() - 100.0
-        )
-                : CANVAS_SIZE;
+        double viewportHeight = mazeCanvas.getParent() != null
+                ? mazeCanvas.getParent().getLayoutBounds().getHeight()
+                : currentScene != null ? currentScene.getHeight() - 100.0 : CANVAS_SIZE;
+
+        double availableWidth = Math.max(100.0, viewportWidth - 30.0);
+        double availableHeight = Math.max(100.0, viewportHeight - 60.0);
 
         double renderWidth;
 

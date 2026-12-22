@@ -4,21 +4,26 @@ import com.greytimes.mazinstuff.document.MazeDocument;
 import com.greytimes.mazinstuff.view.rendering.MazeCanvas;
 import com.greytimes.mazinstuff.workspace.WorkspaceManager;
 
+import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
-
+import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.Separator;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
+import javafx.scene.control.ToolBar;
 import javafx.scene.control.Tooltip;
-
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
-
+import javafx.scene.input.MouseEvent;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 
 import java.nio.file.Path;
-
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -28,44 +33,46 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
+/**
+ * Manages the application's document tabs and its optional two-pane
+ * split workspace.
+ *
+ * Documents remain owned by WorkspaceManager. Moving a tab between
+ * panes only changes its presentation group; it never closes or
+ * recreates the document.
+ *
+ * Each pane owns one MazeCanvas and one TabPane, allowing both panes
+ * to display independent maze documents simultaneously.
+ */
 public final class MazeDocumentTabManager {
 
     private final WorkspaceManager workspaceManager;
-
-    private final MazeCanvas mazeCanvas;
-
     private final StackPane workspaceContainer;
-
     private final Consumer<MazeDocument> beforeDocumentSwitch;
-
     private final Consumer<MazeDocument> documentActivated;
-
     private final Predicate<MazeDocument> confirmCloseDocument;
 
-    private Consumer<MazeDocument> documentClosing =
-            document -> { };
+    private Consumer<MazeDocument> documentClosing = document -> { };
+    private Consumer<MazeCanvas> canvasCreated = canvas -> { };
+    private Runnable workspaceResized = () -> { };
 
-    private final TabPane tabPane = new TabPane();
+    private final BorderPane workspaceRoot = new BorderPane();
+    private final StackPane workspaceBody = new StackPane();
+    private final ToolBar splitToolbar;
 
-    private final StackPane emptyWorkspace = new StackPane();
+    private final Button splitRightButton = new Button("Split Right");
+    private final Button splitDownButton = new Button("Split Down");
+    private final Button moveDocumentButton = new Button("Move to Other Pane");
+    private final Button closePaneButton = new Button("Close Active Pane");
 
-    private final Map<UUID, MazeDocument> documents =
-            new LinkedHashMap<>();
+    private final List<PaneState> panes = new ArrayList<>(2);
+    private PaneState activePane;
+    private javafx.scene.control.SplitPane splitPane;
 
-    private final Map<UUID, Tab> tabs =
-            new LinkedHashMap<>();
-
-    private final Map<UUID, StackPane> contentHosts =
-            new LinkedHashMap<>();
-
-    private final Map<UUID, String> untitledNames =
-            new LinkedHashMap<>();
-
-    private MazeDocument displayedDocument;
-
-    private boolean internalSelectionChange;
-
+    private final Map<UUID, PaneState> documentPanes = new LinkedHashMap<>();
     private int nextUntitledNumber = 1;
+    private int nextPaneNumber = 2;
+    private boolean changingPanes;
 
     public MazeDocumentTabManager(
             WorkspaceManager workspaceManager,
@@ -75,660 +82,985 @@ public final class MazeDocumentTabManager {
             Consumer<MazeDocument> documentActivated,
             Predicate<MazeDocument> confirmCloseDocument
     ) {
-
         this.workspaceManager = Objects.requireNonNull(
                 workspaceManager,
                 "Workspace manager cannot be null."
         );
-
-        this.mazeCanvas = Objects.requireNonNull(
-                mazeCanvas,
-                "Maze canvas cannot be null."
-        );
-
+        Objects.requireNonNull(mazeCanvas, "Maze canvas cannot be null.");
         this.workspaceContainer = Objects.requireNonNull(
                 workspaceContainer,
                 "Workspace container cannot be null."
         );
-
         this.beforeDocumentSwitch = Objects.requireNonNull(
                 beforeDocumentSwitch,
                 "Before-document-switch callback cannot be null."
         );
-
         this.documentActivated = Objects.requireNonNull(
                 documentActivated,
                 "Document-activated callback cannot be null."
         );
-
         this.confirmCloseDocument = Objects.requireNonNull(
                 confirmCloseDocument,
                 "Document-close confirmation callback cannot be null."
         );
 
-        configureTabPane();
+        // The builder initially places the canvas directly in the workspace.
+        // Detach it before assigning it to the first pane's tab content.
+        if (mazeCanvas.getParent() instanceof javafx.scene.layout.Pane parent) {
+            parent.getChildren().remove(mazeCanvas);
+        }
 
-        configureEmptyWorkspace();
+        PaneState initialPane = new PaneState("Workspace 1", mazeCanvas);
+        panes.add(initialPane);
+        activePane = initialPane;
+        canvasCreated.accept(mazeCanvas);
 
-        installSelectionListener();
-
-        workspaceContainer.getChildren().setAll(
-                emptyWorkspace
+        splitToolbar = new ToolBar(
+                splitRightButton,
+                splitDownButton,
+                new Separator(),
+                moveDocumentButton,
+                closePaneButton
         );
+        splitToolbar.setId("split-workspace-toolbar");
+
+        splitRightButton.setOnAction(event -> createSplit(Orientation.HORIZONTAL));
+        splitDownButton.setOnAction(event -> createSplit(Orientation.VERTICAL));
+        moveDocumentButton.setOnAction(event -> moveActiveDocumentToOtherPane());
+        closePaneButton.setOnAction(event -> closeActivePane());
+
+        workspaceRoot.setTop(splitToolbar);
+        workspaceRoot.setCenter(workspaceBody);
+        workspaceRoot.setMinSize(0, 0);
+        workspaceBody.setMinSize(0, 0);
+
+        workspaceContainer.getChildren().setAll(workspaceRoot);
+        workspaceBody.getChildren().setAll(initialPane.root);
+        updatePaneAppearance();
+        updateToolbarState();
     }
 
+    // -----------------------------------------------------------------
     // CALLBACKS
+    // -----------------------------------------------------------------
 
-    public void setDocumentClosingCallback(
-            Consumer<MazeDocument> documentClosing
-    ) {
-
-        this.documentClosing = Objects.requireNonNull(
-                documentClosing,
+    public void setDocumentClosingCallback(Consumer<MazeDocument> callback) {
+        documentClosing = Objects.requireNonNull(
+                callback,
                 "Document-closing callback cannot be null."
         );
     }
 
-    // TAB PANE
-
-    private void configureTabPane() {
-
-        tabPane.setTabClosingPolicy(
-                TabPane.TabClosingPolicy.ALL_TABS
+    /**
+     * Registers a callback for every canvas, including canvases created
+     * later when the user creates a split.
+     */
+    public void setCanvasCreatedCallback(Consumer<MazeCanvas> callback) {
+        canvasCreated = Objects.requireNonNull(
+                callback,
+                "Canvas-created callback cannot be null."
         );
-
-        tabPane.setMinSize(0, 0);
+        for (MazeCanvas canvas : getCanvases()) {
+            canvasCreated.accept(canvas);
+        }
     }
 
-    private void configureEmptyWorkspace() {
-
-        Label title = new Label("No Maze Open");
-
-        title.setStyle(
-                "-fx-font-size: 19px; -fx-font-weight: bold;"
+    /** Called whenever either pane's available viewport size changes. */
+    public void setWorkspaceResizedCallback(Runnable callback) {
+        workspaceResized = Objects.requireNonNull(
+                callback,
+                "Workspace-resized callback cannot be null."
         );
-
-        Label description = new Label(
-                "Create a new maze or open an existing .maze file."
-        );
-
-        description.setStyle("-fx-opacity: 0.7;");
-
-        VBox message = new VBox(
-                8,
-                title,
-                description
-        );
-
-        message.setAlignment(Pos.CENTER);
-
-        emptyWorkspace.getChildren().setAll(message);
+        workspaceResized.run();
     }
 
-    private void installSelectionListener() {
+    // -----------------------------------------------------------------
+    // PANE MODEL
+    // -----------------------------------------------------------------
 
-        tabPane.getSelectionModel()
-                .selectedItemProperty()
-                .addListener((observable, oldTab, newTab) -> {
+    private final class PaneState {
+        private final String name;
+        private final MazeCanvas canvas;
+        private final BorderPane root = new BorderPane();
+        private final TabPane tabPane = new TabPane();
+        private final StackPane emptyWorkspace = new StackPane();
+        private final Label titleLabel;
+        private final Button moveButton = new Button("Move Document");
+        private final Button closeButton = new Button("Close Pane");
+        private final Map<UUID, MazeDocument> documents = new LinkedHashMap<>();
+        private final Map<UUID, Tab> tabs = new LinkedHashMap<>();
+        private final Map<UUID, StackPane> contentHosts = new LinkedHashMap<>();
+        private final Map<UUID, String> untitledNames = new LinkedHashMap<>();
+        private MazeDocument displayedDocument;
+        private boolean internalSelectionChange;
 
-                    if (internalSelectionChange) {
-                        return;
+        private PaneState(String name, MazeCanvas canvas) {
+            this.name = name;
+            this.canvas = Objects.requireNonNull(canvas, "Pane canvas cannot be null.");
+
+            titleLabel = new Label(name);
+            titleLabel.setStyle("-fx-font-weight: bold; -fx-padding: 4 8 4 8;");
+
+            Region spacer = new Region();
+            HBox.setHgrow(spacer, Priority.ALWAYS);
+
+            HBox header = new HBox(8, titleLabel, spacer, moveButton, closeButton);
+            header.setAlignment(Pos.CENTER_LEFT);
+            header.setStyle("-fx-padding: 5 7 5 7;");
+
+            root.setTop(header);
+            root.setCenter(emptyWorkspace);
+            root.setMinSize(0, 0);
+            root.setId("workspace-pane");
+            root.widthProperty().addListener((obs, oldValue, newValue) -> workspaceResized.run());
+            root.heightProperty().addListener((obs, oldValue, newValue) -> workspaceResized.run());
+
+            tabPane.setTabClosingPolicy(TabPane.TabClosingPolicy.ALL_TABS);
+            tabPane.setMinSize(0, 0);
+            tabPane.setId("workspace-document-tabs");
+
+            Label emptyTitle = new Label("No Maze Open");
+            emptyTitle.setStyle("-fx-font-size: 17px; -fx-font-weight: bold;");
+            Label emptyDescription = new Label(
+                    "Create a new maze or open an existing .maze file."
+            );
+            emptyDescription.setStyle("-fx-opacity: 0.7;");
+            VBox emptyMessage = new VBox(8, emptyTitle, emptyDescription);
+            emptyMessage.setAlignment(Pos.CENTER);
+            emptyWorkspace.getChildren().setAll(emptyMessage);
+            emptyWorkspace.setMinSize(0, 0);
+
+            moveButton.setTooltip(new Tooltip("Move this pane's selected document to the other pane."));
+            moveButton.setOnAction(event -> moveDocumentToOtherPane(displayedDocument));
+            closeButton.setTooltip(new Tooltip("Close this pane and preserve its documents in the other pane."));
+            closeButton.setOnAction(event -> closePane(this));
+
+            root.addEventFilter(MouseEvent.MOUSE_PRESSED, event -> setActivePane(this));
+            tabPane.focusedProperty().addListener((observable, wasFocused, isFocused) -> {
+                if (isFocused) {
+                    setActivePane(this);
+                }
+            });
+
+            tabPane.getSelectionModel().selectedItemProperty().addListener(
+                    (observable, oldTab, newTab) -> {
+                        if (internalSelectionChange) {
+                            return;
+                        }
+                        MazeDocument selected = findDocumentForTab(this, newTab);
+                        if (selected != null) {
+                            activateDocument(this, selected, true);
+                        }
                     }
-
-                    MazeDocument selectedDocument =
-                            findDocumentForTab(newTab);
-
-                    if (selectedDocument != null) {
-                        activateDocument(
-                                selectedDocument,
-                                true
-                        );
-                    }
-                });
+            );
+        }
     }
 
-    // INITIAL DOCUMENT
+    private void updatePaneAppearance() {
+        for (PaneState pane : panes) {
+            applyPaneAppearance(pane);
+        }
+    }
 
-    public void addInitialDocument(MazeDocument document) {
+    private void applyPaneAppearance(PaneState pane) {
+        boolean active = pane == activePane;
+        pane.root.setStyle(active
+                ? "-fx-border-color: #3b82f6; -fx-border-width: 2; -fx-border-radius: 5;"
+                : "-fx-border-color: transparent; -fx-border-width: 2;");
+        pane.titleLabel.setText(active ? pane.name + "  • Active" : pane.name);
+    }
 
-        Objects.requireNonNull(
-                document,
-                "Initial document cannot be null."
+    private void updateToolbarState() {
+        boolean split = panes.size() > 1;
+        moveDocumentButton.setDisable(
+                !split || activePane == null || activePane.displayedDocument == null
         );
+        closePaneButton.setDisable(!split || activePane == null);
 
-        if (documents.containsKey(document.getId())) {
+        for (PaneState pane : panes) {
+            pane.moveButton.setDisable(!split || pane.displayedDocument == null);
+            pane.closeButton.setDisable(!split);
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // SPLIT CREATION / ORIENTATION
+    // -----------------------------------------------------------------
+
+    public void createSplit(Orientation orientation) {
+        Objects.requireNonNull(orientation, "Split orientation cannot be null.");
+
+        if (panes.size() > 1) {
+            splitPane.setOrientation(orientation);
+            resetDividerPositions();
+            updateToolbarState();
             return;
         }
 
-        createTab(document);
-
-        showTabs();
-
-        selectTabWithoutNotification(
-                tabs.get(document.getId())
+        PaneState firstPane = panes.get(0);
+        MazeCanvas secondCanvas = new MazeCanvas(
+                Math.max(1.0, firstPane.canvas.getWidth()),
+                Math.max(1.0, firstPane.canvas.getHeight())
         );
+        secondCanvas.setThemeConfig(firstPane.canvas.getThemeConfig());
+        secondCanvas.setDarkMode(firstPane.canvas.isDarkMode());
 
-        activateDocument(
-                document,
-                false
+        PaneState secondPane = new PaneState(
+                "Workspace " + nextPaneNumber++,
+                secondCanvas
         );
+        panes.add(secondPane);
+        canvasCreated.accept(secondCanvas);
+
+        // Detach the first pane from the unsplit workspace before moving
+        // it into the new SplitPane (JavaFX nodes cannot have two parents).
+        workspaceBody.getChildren().clear();
+        splitPane = new javafx.scene.control.SplitPane(
+                firstPane.root,
+                secondPane.root
+        );
+        splitPane.setOrientation(orientation);
+        splitPane.setMinSize(0, 0);
+        splitPane.setId("document-workspace-split-pane");
+
+        workspaceBody.getChildren().setAll(splitPane);
+        resetDividerPositions();
+        updatePaneAppearance();
+        updateToolbarState();
     }
 
-    // DOCUMENT CREATION
-
-    public MazeDocument createNewDocument() {
-
-        if (displayedDocument != null) {
-            beforeDocumentSwitch.accept(displayedDocument);
+    /**
+     * Adds another pane to the current split. The initial UI exposes two panes,
+     * while this collection-backed model keeps the pane manager extensible.
+     * All panes in this simple SplitPane currently share its orientation.
+     */
+    public void addWorkspacePane() {
+        if (panes.isEmpty()) {
+            return;
+        }
+        if (panes.size() == 1) {
+            createSplit(Orientation.HORIZONTAL);
+            return;
         }
 
-        MazeDocument document =
-                workspaceManager.createDocument();
-
-        createTab(document);
-
-        showTabs();
-
-        selectTabWithoutNotification(
-                tabs.get(document.getId())
+        MazeCanvas templateCanvas = panes.get(0).canvas;
+        MazeCanvas newCanvas = new MazeCanvas(
+                Math.max(1.0, templateCanvas.getWidth()),
+                Math.max(1.0, templateCanvas.getHeight())
         );
+        newCanvas.setThemeConfig(templateCanvas.getThemeConfig());
+        newCanvas.setDarkMode(templateCanvas.isDarkMode());
 
-        activateDocument(
-                document,
-                false
+        PaneState newPane = new PaneState(
+                "Workspace " + nextPaneNumber++,
+                newCanvas
         );
+        panes.add(newPane);
+        canvasCreated.accept(newCanvas);
 
+        // SplitPane supports more than two items. Equal divider positions
+        // keep each newly added pane visible until the user resizes them.
+        splitPane.getItems().add(newPane.root);
+        resetDividerPositions();
+        updatePaneAppearance();
+        updateToolbarState();
+    }
+
+    private void resetDividerPositions() {
+        if (splitPane == null || panes.size() < 2) {
+            return;
+        }
+        double[] positions = new double[panes.size() - 1];
+        for (int i = 0; i < positions.length; i++) {
+            positions[i] = (i + 1.0) / panes.size();
+        }
+        splitPane.setDividerPositions(positions);
+    }
+
+    public boolean isSplit() {
+        return panes.size() > 1;
+    }
+
+    public Orientation getSplitOrientation() {
+        return splitPane == null ? null : splitPane.getOrientation();
+    }
+
+    /** Closes the focused pane while preserving all of its documents. */
+    public boolean closeActivePane() {
+        return closePane(activePane);
+    }
+
+    /** Exposes the native divider for workspace integration and UI tests. */
+    public javafx.scene.control.SplitPane getSplitPane() {
+        return splitPane;
+    }
+
+    // -----------------------------------------------------------------
+    // INITIAL DOCUMENT / DOCUMENT CREATION
+    // -----------------------------------------------------------------
+
+    public void addInitialDocument(MazeDocument document) {
+        Objects.requireNonNull(document, "Initial document cannot be null.");
+        if (documentPanes.containsKey(document.getId())) {
+            return;
+        }
+        PaneState initialPane = panes.get(0);
+        createTab(initialPane, document);
+        showTabs(initialPane);
+        selectTabWithoutNotification(initialPane, initialPane.tabs.get(document.getId()));
+        activateDocument(initialPane, document, false);
+    }
+
+    public MazeDocument createNewDocument() {
+        if (activePane.displayedDocument != null) {
+            beforeDocumentSwitch.accept(activePane.displayedDocument);
+        }
+        MazeDocument document = workspaceManager.createDocument();
+        createTab(activePane, document);
+        showTabs(activePane);
+        selectTabWithoutNotification(activePane, activePane.tabs.get(document.getId()));
+        activateDocument(activePane, document, false);
         return document;
     }
 
     /**
-     * Returns the existing document for a path when it is already open.
-     * Otherwise creates and activates a new document tab.
-     *
-     * The caller should only populate the returned document when it
-     * has just been created. MazeFileManager checks duplicate paths
-     * before invoking this callback.
+     * Selects an already-open file from either pane. If it is not open,
+     * a new document is created in the currently focused pane.
      */
     public MazeDocument openDocumentForFile(Path filePath) {
+        Objects.requireNonNull(filePath, "File path cannot be null.");
+        Path normalizedPath = filePath.toAbsolutePath().normalize();
 
-        Objects.requireNonNull(
-                filePath,
-                "File path cannot be null."
-        );
-
-        Path normalizedPath = filePath
-                .toAbsolutePath()
-                .normalize();
-
-        for (MazeDocument document : documents.values()) {
-
-            boolean samePath = document.getFilePath()
-                    .map(path -> path.toAbsolutePath()
-                            .normalize()
-                            .equals(normalizedPath))
-                    .orElse(false);
-
-            if (samePath) {
-
-                selectDocument(document);
-
-                return document;
+        for (PaneState pane : getPanes()) {
+            for (MazeDocument document : pane.documents.values()) {
+                boolean samePath = document.getFilePath()
+                        .map(path -> path.toAbsolutePath().normalize().equals(normalizedPath))
+                        .orElse(false);
+                if (samePath) {
+                    selectDocument(document);
+                    return document;
+                }
             }
         }
-
         return createNewDocument();
     }
 
-    private void createTab(MazeDocument document) {
-
+    private void createTab(PaneState pane, MazeDocument document) {
         UUID documentId = document.getId();
-
-        if (tabs.containsKey(documentId)) {
+        if (pane.tabs.containsKey(documentId)) {
             return;
         }
+        PaneState existingPane = documentPanes.get(documentId);
+        if (existingPane != null && existingPane != pane) {
+            throw new IllegalStateException("Document already belongs to another workspace pane.");
+        }
 
-        documents.put(
-                documentId,
-                document
-        );
+        pane.documents.put(documentId, document);
+        documentPanes.put(documentId, pane);
 
         if ("Untitled".equals(document.getDisplayName())) {
-
-            untitledNames.put(
-                    documentId,
-                    "Untitled " + nextUntitledNumber++
-            );
+            pane.untitledNames.put(documentId, "Untitled " + nextUntitledNumber++);
         }
 
         StackPane contentHost = new StackPane();
-
         contentHost.setMinSize(0, 0);
+        contentHost.setId("maze-document-content-" + documentId);
 
         Tab tab = new Tab();
-
         tab.setClosable(true);
-
         tab.setContent(contentHost);
-
         tab.setOnCloseRequest(event -> {
-
             event.consume();
-
             closeDocument(document);
         });
 
-        tabs.put(
-                documentId,
-                tab
-        );
+        pane.tabs.put(documentId, tab);
+        pane.contentHosts.put(documentId, contentHost);
 
-        contentHosts.put(
-                documentId,
-                contentHost
-        );
-
-        internalSelectionChange = true;
-
+        pane.internalSelectionChange = true;
         try {
-            tabPane.getTabs().add(tab);
+            pane.tabPane.getTabs().add(tab);
         } finally {
-            internalSelectionChange = false;
+            pane.internalSelectionChange = false;
         }
-
-        refreshTabTitle(document);
+        refreshTabTitle(pane, document);
     }
 
-    // DOCUMENT SELECTION
+    // -----------------------------------------------------------------
+    // DOCUMENT SELECTION / ACTIVATION
+    // -----------------------------------------------------------------
 
     public boolean selectDocument(MazeDocument document) {
-
         if (document == null) {
             return false;
         }
-
-        Tab tab = tabs.get(document.getId());
-
-        if (tab == null) {
+        PaneState pane = documentPanes.get(document.getId());
+        if (pane == null) {
             return false;
         }
-
-        showTabs();
-
-        tabPane.getSelectionModel().select(tab);
-
-        return displayedDocument == document;
+        setActivePane(pane);
+        Tab tab = pane.tabs.get(document.getId());
+        showTabs(pane);
+        pane.tabPane.getSelectionModel().select(tab);
+        if (pane.displayedDocument != document) {
+            activateDocument(pane, document, true);
+        }
+        return pane.displayedDocument == document;
     }
 
-    // DOCUMENT CLOSURE
+    private void setActivePane(PaneState pane) {
+        if (pane == null || pane == activePane) {
+            return;
+        }
+        activePane = pane;
+        updatePaneAppearance();
 
-    public boolean closeDocument(MazeDocument document) {
+        MazeDocument document = pane.displayedDocument;
+        if (document != null) {
+            workspaceManager.activateDocument(document.getId());
+        }
+        documentActivated.accept(document);
+        updateToolbarState();
+    }
+
+    private void activateDocument(
+            PaneState pane,
+            MazeDocument document,
+            boolean notifyBeforeSwitch
+    ) {
+        if (pane == null) {
+            return;
+        }
+        MazeDocument previous = pane.displayedDocument;
+        if (previous != document && notifyBeforeSwitch && previous != null) {
+            beforeDocumentSwitch.accept(previous);
+        }
+
+        if (previous != null && previous != document) {
+            detachCanvasFromDocument(pane, previous);
+        }
+
+        pane.displayedDocument = document;
 
         if (document == null) {
-            return false;
-        }
-
-        UUID documentId = document.getId();
-
-        if (!documents.containsKey(documentId)) {
-            return false;
-        }
-
-        /*
-         * Confirmation is performed before any task or resource
-         * belonging to this document is stopped.
-         */
-        if (!confirmCloseDocument.test(document)) {
-            return false;
-        }
-
-        boolean wasDisplayed =
-                displayedDocument == document;
-
-        if (wasDisplayed) {
-
-            beforeDocumentSwitch.accept(document);
-
-            detachCanvasFromDocument(document);
-        }
-
-        // RELEASE THE DOCUMENT'S RESOURCES
-
-        documentClosing.accept(document);
-
-        Tab tab = tabs.get(documentId);
-
-        internalSelectionChange = true;
-
-        try {
-
-            if (tab != null) {
-                tabPane.getTabs().remove(tab);
+            showEmptyWorkspace(pane);
+        } else {
+            showTabs(pane);
+            StackPane host = pane.contentHosts.get(document.getId());
+            if (host != null && !host.getChildren().contains(pane.canvas)) {
+                host.getChildren().setAll(pane.canvas);
             }
-
-            tabs.remove(documentId);
-
-            contentHosts.remove(documentId);
-
-            documents.remove(documentId);
-
-            untitledNames.remove(documentId);
-
-            workspaceManager.closeDocument(documentId);
-
-        } finally {
-            internalSelectionChange = false;
         }
 
-        MazeDocument nextDocument =
-                workspaceManager.getActiveDocument();
-
-        if (nextDocument != null
-                && !documents.containsKey(nextDocument.getId())) {
-            nextDocument = null;
+        if (pane == activePane) {
+            if (document != null) {
+                workspaceManager.activateDocument(document.getId());
+            }
+            documentActivated.accept(document);
         }
+        updateToolbarState();
+    }
 
-        if (nextDocument == null) {
-
-            detachCanvasFromDocument(displayedDocument);
-
-            displayedDocument = null;
-
-            showEmptyWorkspace();
-
-            documentActivated.accept(null);
-
-            return true;
+    private void detachCanvasFromDocument(PaneState pane, MazeDocument document) {
+        if (pane == null || document == null) {
+            return;
         }
+        StackPane host = pane.contentHosts.get(document.getId());
+        if (host != null) {
+            host.getChildren().remove(pane.canvas);
+        }
+    }
 
-        showTabs();
+    // -----------------------------------------------------------------
+    // DOCUMENT MOVE / PANE CLOSE
+    // -----------------------------------------------------------------
 
-        selectTabWithoutNotification(
-                tabs.get(nextDocument.getId())
+    public boolean moveActiveDocumentToOtherPane() {
+        return moveDocumentToOtherPane(
+                activePane == null ? null : activePane.displayedDocument
         );
+    }
 
-        activateDocument(
-                nextDocument,
-                false
-        );
+    public boolean moveDocumentToOtherPane(MazeDocument document) {
+        if (document == null || panes.size() < 2) {
+            return false;
+        }
+        PaneState source = documentPanes.get(document.getId());
+        if (source == null) {
+            return false;
+        }
+        PaneState target = otherPane(source);
+        if (source == target) {
+            return false;
+        }
 
+        setActivePane(source);
+        detachDocumentForTransfer(source, document, true);
+        createTab(target, document);
+        showTabs(target);
+        selectTabWithoutNotification(target, target.tabs.get(document.getId()));
+        setActivePane(target);
+        activateDocument(target, document, false);
         return true;
     }
 
     /**
-     * Closes every open document.
-     *
-     * Each modified document is confirmed separately using the
-     * same Save / Discard / Cancel callback as an individual close.
-     *
-     * Returns false immediately when the user cancels a close.
+     * Closes a pane without closing its documents. Every document is
+     * transferred into the remaining pane before the split is removed.
      */
-    public boolean closeAllDocuments() {
+    private boolean closePane(PaneState pane) {
+        if (panes.size() < 2 || pane == null || !panes.contains(pane)) {
+            return false;
+        }
 
-        List<MazeDocument> documentsToClose =
-                new ArrayList<>(documents.values());
+        PaneState remaining = pane == activePane
+                ? nextPane(pane)
+                : activePane;
+        if (remaining == null || remaining == pane) {
+            remaining = nextPane(pane);
+        }
+        MazeDocument preferredDocument = pane.displayedDocument;
+        List<MazeDocument> documentsToMove = new ArrayList<>(pane.documents.values());
 
-        for (MazeDocument document : documentsToClose) {
+        changingPanes = true;
+        try {
+            for (MazeDocument document : documentsToMove) {
+                detachDocumentForTransfer(pane, document, false);
+                createTab(remaining, document);
+            }
+        } finally {
+            changingPanes = false;
+        }
 
-            if (documents.containsKey(document.getId())) {
+        // The remaining pane's canvas may still be attached to its previously
+        // selected tab. Detach it before attaching it to the preferred tab.
+        if (remaining.displayedDocument != null) {
+            detachCanvasFromDocument(remaining, remaining.displayedDocument);
+            remaining.displayedDocument = null;
+        }
 
-                if (!closeDocument(document)) {
-                    return false;
+        // The remaining group becomes the sole workspace. No document is closed.
+        if (preferredDocument != null && remaining.tabs.containsKey(preferredDocument.getId())) {
+            selectTabWithoutNotification(remaining, remaining.tabs.get(preferredDocument.getId()));
+            remaining.displayedDocument = preferredDocument;
+            StackPane host = remaining.contentHosts.get(preferredDocument.getId());
+            if (host != null) {
+                host.getChildren().setAll(remaining.canvas);
+            }
+        } else if (remaining.tabPane.getTabs().size() > 0) {
+            Tab selected = remaining.tabPane.getSelectionModel().getSelectedItem();
+            MazeDocument selectedDocument = findDocumentForTab(remaining, selected);
+            if (selectedDocument == null) {
+                selectedDocument = remaining.documents.values().iterator().next();
+                selectTabWithoutNotification(remaining, remaining.tabs.get(selectedDocument.getId()));
+            }
+            remaining.displayedDocument = selectedDocument;
+            StackPane host = remaining.contentHosts.get(selectedDocument.getId());
+            if (host != null) {
+                host.getChildren().setAll(remaining.canvas);
+            }
+        } else {
+            remaining.displayedDocument = null;
+        }
+
+        panes.remove(pane);
+        activePane = remaining;
+
+        if (panes.size() == 1) {
+            if (splitPane != null) {
+                // Detach the final pane from SplitPane before promoting it
+                // back to the single-workspace presentation.
+                splitPane.getItems().clear();
+            }
+            splitPane = null;
+            workspaceBody.getChildren().setAll(remaining.root);
+        } else if (splitPane != null) {
+            splitPane.getItems().remove(pane.root);
+            resetDividerPositions();
+        }
+
+        if (remaining.displayedDocument != null) {
+            workspaceManager.activateDocument(remaining.displayedDocument.getId());
+        }
+        documentActivated.accept(remaining.displayedDocument);
+        updatePaneAppearance();
+        updateToolbarState();
+        return true;
+    }
+
+    private void detachDocumentForTransfer(
+            PaneState pane,
+            MazeDocument document,
+            boolean selectReplacement
+    ) {
+        UUID id = document.getId();
+        boolean wasDisplayed = pane.displayedDocument == document;
+        if (wasDisplayed) {
+            detachCanvasFromDocument(pane, document);
+        }
+
+        Tab tab = pane.tabs.remove(id);
+        if (tab != null) {
+            pane.internalSelectionChange = true;
+            try {
+                pane.tabPane.getTabs().remove(tab);
+            } finally {
+                pane.internalSelectionChange = false;
+            }
+        }
+        pane.contentHosts.remove(id);
+        pane.documents.remove(id);
+        pane.untitledNames.remove(id);
+        documentPanes.remove(id);
+
+        if (wasDisplayed) {
+            pane.displayedDocument = null;
+            if (selectReplacement && !changingPanes && !pane.tabPane.getTabs().isEmpty()) {
+                Tab selected = pane.tabPane.getSelectionModel().getSelectedItem();
+                MazeDocument replacement = findDocumentForTab(pane, selected);
+                if (replacement == null) {
+                    replacement = pane.documents.values().iterator().next();
+                    selectTabWithoutNotification(pane, pane.tabs.get(replacement.getId()));
+                }
+                activateDocument(pane, replacement, false);
+            } else {
+                showEmptyWorkspace(pane);
+                if (pane == activePane && !changingPanes) {
+                    documentActivated.accept(null);
+                }
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // DOCUMENT CLOSURE
+    // -----------------------------------------------------------------
+
+    public boolean closeDocument(MazeDocument document) {
+        if (document == null) {
+            return false;
+        }
+        PaneState pane = documentPanes.get(document.getId());
+        if (pane == null) {
+            return false;
+        }
+
+        setActivePane(pane);
+        selectDocumentWithoutPaneChange(pane, document);
+
+        if (!confirmCloseDocument.test(document)) {
+            return false;
+        }
+
+        boolean wasDisplayed = pane.displayedDocument == document;
+        if (wasDisplayed) {
+            beforeDocumentSwitch.accept(document);
+            detachCanvasFromDocument(pane, document);
+        }
+
+        documentClosing.accept(document);
+
+        UUID documentId = document.getId();
+        Tab tab = pane.tabs.remove(documentId);
+        pane.internalSelectionChange = true;
+        try {
+            if (tab != null) {
+                pane.tabPane.getTabs().remove(tab);
+            }
+        } finally {
+            pane.internalSelectionChange = false;
+        }
+
+        pane.contentHosts.remove(documentId);
+        pane.documents.remove(documentId);
+        pane.untitledNames.remove(documentId);
+        documentPanes.remove(documentId);
+        workspaceManager.closeDocument(documentId);
+
+        if (wasDisplayed) {
+            pane.displayedDocument = null;
+            MazeDocument nextDocument = null;
+            Tab selectedTab = pane.tabPane.getSelectionModel().getSelectedItem();
+            if (selectedTab != null) {
+                nextDocument = findDocumentForTab(pane, selectedTab);
+            }
+            if (nextDocument == null && !pane.documents.isEmpty()) {
+                nextDocument = pane.documents.values().iterator().next();
+                selectTabWithoutNotification(pane, pane.tabs.get(nextDocument.getId()));
+            }
+
+            if (nextDocument != null) {
+                activateDocument(pane, nextDocument, false);
+            } else {
+                showEmptyWorkspace(pane);
+                PaneState paneWithDocuments = findOtherPaneWithDocuments(pane);
+                if (pane == activePane && paneWithDocuments != null) {
+                    setActivePane(paneWithDocuments);
+                } else if (pane == activePane) {
+                    documentActivated.accept(null);
                 }
             }
         }
 
-        return documents.isEmpty();
+        updateToolbarState();
+        return true;
     }
 
-    // DOCUMENT ACTIVATION
-
-    private void activateDocument(
-            MazeDocument document,
-            boolean notifyBeforeSwitch
-    ) {
-
-        if (document == null) {
-            return;
+    public boolean closeAllDocuments() {
+        List<MazeDocument> documentsToClose = new ArrayList<>();
+        for (PaneState pane : getPanes()) {
+            documentsToClose.addAll(pane.documents.values());
         }
-
-        if (displayedDocument == document) {
-
-            workspaceManager.activateDocument(
-                    document.getId()
-            );
-
-            return;
-        }
-
-        MazeDocument previousDocument =
-                displayedDocument;
-
-        if (notifyBeforeSwitch
-                && previousDocument != null) {
-
-            beforeDocumentSwitch.accept(
-                    previousDocument
-            );
-        }
-
-        workspaceManager.activateDocument(
-                document.getId()
-        );
-
-        detachCanvasFromDocument(previousDocument);
-
-        displayedDocument = document;
-
-        showTabs();
-
-        StackPane contentHost =
-                contentHosts.get(document.getId());
-
-        if (contentHost != null) {
-            contentHost.getChildren().setAll(mazeCanvas);
-        }
-
-        documentActivated.accept(document);
-    }
-
-    private void detachCanvasFromDocument(
-            MazeDocument document
-    ) {
-
-        if (document == null) {
-            return;
-        }
-
-        StackPane contentHost =
-                contentHosts.get(document.getId());
-
-        if (contentHost != null) {
-            contentHost.getChildren().remove(mazeCanvas);
-        }
-    }
-
-    // SELECTION HELPERS
-
-    private void selectTabWithoutNotification(Tab tab) {
-
-        internalSelectionChange = true;
-
-        try {
-
-            if (tab != null) {
-                tabPane.getSelectionModel().select(tab);
-            } else {
-                tabPane.getSelectionModel().clearSelection();
+        for (MazeDocument document : documentsToClose) {
+            if (documentPanes.containsKey(document.getId()) && !closeDocument(document)) {
+                return false;
             }
+        }
+        return documentPanes.isEmpty();
+    }
 
-        } finally {
-            internalSelectionChange = false;
+    // -----------------------------------------------------------------
+    // TAB HELPERS
+    // -----------------------------------------------------------------
+
+    private void selectDocumentWithoutPaneChange(PaneState pane, MazeDocument document) {
+        Tab tab = pane.tabs.get(document.getId());
+        if (tab == null) {
+            return;
+        }
+        selectTabWithoutNotification(pane, tab);
+        if (pane.displayedDocument != document) {
+            activateDocument(pane, document, false);
         }
     }
 
-    private MazeDocument findDocumentForTab(Tab tab) {
+    private void selectTabWithoutNotification(PaneState pane, Tab tab) {
+        pane.internalSelectionChange = true;
+        try {
+            if (tab != null) {
+                pane.tabPane.getSelectionModel().select(tab);
+            } else {
+                pane.tabPane.getSelectionModel().clearSelection();
+            }
+        } finally {
+            pane.internalSelectionChange = false;
+        }
+    }
 
+    private MazeDocument findDocumentForTab(PaneState pane, Tab tab) {
         if (tab == null) {
             return null;
         }
-
-        for (Map.Entry<UUID, Tab> entry : tabs.entrySet()) {
-
+        for (Map.Entry<UUID, Tab> entry : pane.tabs.entrySet()) {
             if (entry.getValue() == tab) {
-                return documents.get(entry.getKey());
+                return pane.documents.get(entry.getKey());
             }
         }
-
         return null;
     }
 
-    // WORKSPACE PRESENTATION
-
-    private void showTabs() {
-
-        if (!workspaceContainer.getChildren().contains(tabPane)) {
-            workspaceContainer.getChildren().setAll(tabPane);
+    private void showTabs(PaneState pane) {
+        if (pane.root.getCenter() != pane.tabPane) {
+            pane.root.setCenter(pane.tabPane);
         }
     }
 
-    private void showEmptyWorkspace() {
-        workspaceContainer.getChildren().setAll(emptyWorkspace);
+    private void showEmptyWorkspace(PaneState pane) {
+        pane.root.setCenter(pane.emptyWorkspace);
     }
 
+    private PaneState otherPane(PaneState pane) {
+        return nextPane(pane);
+    }
+
+    private PaneState nextPane(PaneState pane) {
+        int index = panes.indexOf(pane);
+        if (index < 0 || panes.size() < 2) {
+            return null;
+        }
+        return panes.get((index + 1) % panes.size());
+    }
+
+    private PaneState findOtherPaneWithDocuments(PaneState pane) {
+        if (panes.size() < 2) {
+            return null;
+        }
+        int start = panes.indexOf(pane);
+        for (int offset = 1; offset < panes.size(); offset++) {
+            PaneState candidate = panes.get((start + offset) % panes.size());
+            if (!candidate.documents.isEmpty()) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private List<PaneState> getPanes() {
+        return List.copyOf(panes);
+    }
+
+    // -----------------------------------------------------------------
     // TAB TITLES
+    // -----------------------------------------------------------------
 
     public void refreshTabTitles() {
-
-        for (MazeDocument document : documents.values()) {
-            refreshTabTitle(document);
+        for (PaneState pane : getPanes()) {
+            for (MazeDocument document : pane.documents.values()) {
+                refreshTabTitle(pane, document);
+            }
         }
     }
 
-    private void refreshTabTitle(MazeDocument document) {
-
+    private void refreshTabTitle(PaneState pane, MazeDocument document) {
         UUID documentId = document.getId();
-
-        Tab tab = tabs.get(documentId);
-
+        Tab tab = pane.tabs.get(documentId);
         if (tab == null) {
             return;
         }
 
         String displayName = document.getDisplayName();
-
         if ("Untitled".equals(displayName)) {
-
-            displayName = untitledNames.computeIfAbsent(
+            displayName = pane.untitledNames.computeIfAbsent(
                     documentId,
                     ignored -> "Untitled " + nextUntitledNumber++
             );
         }
-
-        tab.setText(
-                displayName + (document.isModified() ? " *" : "")
-        );
+        tab.setText(displayName + (document.isModified() ? " *" : ""));
 
         String tooltipText = document.getFilePath()
                 .map(path -> path.toAbsolutePath().toString())
                 .orElse("Unsaved maze document");
-
-        tab.setTooltip(
-                new Tooltip(tooltipText)
-        );
+        tab.setTooltip(new Tooltip(tooltipText));
     }
 
+    // -----------------------------------------------------------------
     // KEYBOARD SHORTCUTS
+    // -----------------------------------------------------------------
 
     /**
-     * Supported shortcuts:
-     *
-     * Ctrl+Tab        Next tab
-     * Ctrl+Shift+Tab  Previous tab
-     * Ctrl+PageDown   Next tab
-     * Ctrl+PageUp     Previous tab
-     * Ctrl+W          Close active tab
+     * Ctrl+Tab / Ctrl+Shift+Tab: next / previous tab in active pane.
+     * Ctrl+PageDown / Ctrl+PageUp: next / previous tab in active pane.
+     * Ctrl+W: close the selected document in the active pane.
      */
     public boolean handleKeyboardShortcut(KeyEvent event) {
-
-        if (event == null
-                || !event.isControlDown()
-                || tabs.isEmpty()) {
+        if (event == null || !event.isControlDown() || activePane == null) {
+            return false;
+        }
+        if (activePane.tabs.isEmpty()) {
             return false;
         }
 
         KeyCode code = event.getCode();
-
         if (code == KeyCode.TAB) {
-
-            selectRelativeTab(
-                    event.isShiftDown() ? -1 : 1
-            );
-
+            selectRelativeTab(activePane, event.isShiftDown() ? -1 : 1);
             return true;
         }
-
         if (code == KeyCode.PAGE_DOWN) {
-
-            selectRelativeTab(1);
-
+            selectRelativeTab(activePane, 1);
             return true;
         }
-
         if (code == KeyCode.PAGE_UP) {
-
-            selectRelativeTab(-1);
-
+            selectRelativeTab(activePane, -1);
             return true;
         }
-
         if (code == KeyCode.W && !event.isShiftDown()) {
-
-            closeDocument(displayedDocument);
-
+            closeDocument(activePane.displayedDocument);
             return true;
         }
-
         return false;
     }
 
-    private void selectRelativeTab(int direction) {
-
-        int count = tabPane.getTabs().size();
-
+    private void selectRelativeTab(PaneState pane, int direction) {
+        int count = pane.tabPane.getTabs().size();
         if (count == 0) {
             return;
         }
-
-        int currentIndex =
-                tabPane.getSelectionModel().getSelectedIndex();
-
+        int currentIndex = pane.tabPane.getSelectionModel().getSelectedIndex();
         if (currentIndex < 0) {
             currentIndex = 0;
         }
-
-        int nextIndex = Math.floorMod(
-                currentIndex + direction,
-                count
-        );
-
-        tabPane.getSelectionModel().select(nextIndex);
+        int nextIndex = Math.floorMod(currentIndex + direction, count);
+        pane.tabPane.getSelectionModel().select(nextIndex);
     }
 
+    // -----------------------------------------------------------------
     // PUBLIC ACCESS
+    // -----------------------------------------------------------------
 
+    /** Returns the TabPane belonging to the currently focused workspace pane. */
     public TabPane getTabPane() {
-        return tabPane;
+        return activePane == null ? null : activePane.tabPane;
     }
 
+    /** Returns the document selected in the currently focused pane. */
     public MazeDocument getDisplayedDocument() {
-        return displayedDocument;
+        return activePane == null ? null : activePane.displayedDocument;
     }
 
+    /** Returns the total number of open document tabs across both panes. */
     public int getOpenTabCount() {
-        return tabs.size();
+        return documentPanes.size();
     }
 
     public List<MazeDocument> getOpenDocuments() {
-        return List.copyOf(documents.values());
+        List<MazeDocument> result = new ArrayList<>();
+        for (PaneState pane : getPanes()) {
+            result.addAll(pane.documents.values());
+        }
+        return List.copyOf(result);
+    }
+
+    public MazeCanvas getCanvasForDocument(MazeDocument document) {
+        if (document == null) {
+            return getCanvasForActivePane();
+        }
+        PaneState pane = documentPanes.get(document.getId());
+        return pane == null ? getCanvasForActivePane() : pane.canvas;
+    }
+
+    public MazeCanvas getCanvasForActivePane() {
+        return activePane == null ? null : activePane.canvas;
+    }
+
+    /**
+     * Returns whether a document currently occupies the selected tab in
+     * its own pane. A document can be visible in the inactive pane too.
+     */
+    public boolean isDocumentDisplayed(MazeDocument document) {
+        if (document == null) {
+            return false;
+        }
+        PaneState pane = documentPanes.get(document.getId());
+        return pane != null && pane.displayedDocument == document;
+    }
+
+    public MazeDocument getDocumentForCanvas(MazeCanvas canvas) {
+        if (canvas == null) {
+            return null;
+        }
+        for (PaneState pane : getPanes()) {
+            if (pane.canvas == canvas) {
+                return pane.displayedDocument;
+            }
+        }
+        return null;
+    }
+
+    public List<MazeCanvas> getCanvases() {
+        List<MazeCanvas> result = new ArrayList<>(2);
+        for (PaneState pane : getPanes()) {
+            result.add(pane.canvas);
+        }
+        return List.copyOf(result);
+    }
+
+    public MazeCanvas getPrimaryCanvas() {
+        return panes.isEmpty() ? null : panes.get(0).canvas;
+    }
+
+    public void focusActivePane() {
+        if (activePane != null) {
+            setActivePane(activePane);
+        }
     }
 }

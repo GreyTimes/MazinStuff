@@ -108,6 +108,8 @@ public final class MazeFileManager {
 
     private final Dependencies dependencies;
 
+    private Function<MazeDocument, MazeCanvas> canvasResolver;
+
     // DOCUMENT CALLBACKS
 
     private Supplier<MazeDocument> createDocumentForOpen;
@@ -146,6 +148,7 @@ public final class MazeFileManager {
         );
 
         createDocumentForOpen = this::getActiveDocument;
+        canvasResolver = ignored -> dependencies.mazeCanvas();
 
         initializeActions();
     }
@@ -227,6 +230,23 @@ public final class MazeFileManager {
     private void recordRecentFile(Path path) {
         recentFiles.add(path);
         recentFilesChanged.run();
+    }
+
+    /**
+     * Resolves the canvas belonging to the selected document. This keeps
+     * image export and file loading pane-aware while preserving the original
+     * Dependencies constructor for single-pane callers.
+     */
+    public void setCanvasResolver(Function<MazeDocument, MazeCanvas> resolver) {
+        canvasResolver = Objects.requireNonNull(
+                resolver,
+                "Canvas resolver cannot be null."
+        );
+    }
+
+    private MazeCanvas canvasFor(MazeDocument document) {
+        MazeCanvas canvas = canvasResolver.apply(document);
+        return canvas != null ? canvas : dependencies.mazeCanvas();
     }
 
     // ACTIVE DOCUMENT
@@ -329,7 +349,7 @@ public final class MazeFileManager {
 
     private void exportMazeImage() {
 
-        MazeCanvas mazeCanvas = dependencies.mazeCanvas();
+        MazeCanvas mazeCanvas = canvasFor(getActiveDocument());
 
         MazeGrid grid = getActiveGrid();
 
@@ -1519,8 +1539,7 @@ public final class MazeFileManager {
 
             // SELECT RENDERER AND APPLY GEOMETRY
 
-            MazeCanvas canvas =
-                    dependencies.mazeCanvas();
+            MazeCanvas canvas = canvasFor(document);
 
             switch (topology) {
 
