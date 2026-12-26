@@ -994,10 +994,17 @@ public final class MazeGenerationController {
 
         String solverName = Objects.requireNonNullElse(
                 document.getSolverAlgorithm(),
-                ""
+                "Breadth-First Search (BFS)"
         );
 
+        if (solverName.isBlank()) {
+            solverName = "Breadth-First Search (BFS)";
+        }
+
         MazeSolver solver = switch (solverName) {
+
+            case "Breadth-First Search (BFS)" ->
+                    new BfsMazeSolver();
 
             case "Depth-First Search (DFS)" ->
                     new DfsMazeSolver();
@@ -1005,8 +1012,9 @@ public final class MazeGenerationController {
             case "Dijkstra's Algorithm" ->
                     new DijkstraMazeSolver();
 
-            default ->
-                    new BfsMazeSolver();
+            default -> throw new IllegalArgumentException(
+                    "Unsupported solver algorithm: " + solverName
+            );
         };
 
         List<Cell> path = solver.solve(grid);
@@ -1051,11 +1059,19 @@ public final class MazeGenerationController {
 
     private static MazeGenerator createGenerator(String algorithm) {
 
-        if (algorithm == null) {
-            algorithm = "";
+        String selectedAlgorithm = Objects.requireNonNullElse(
+                algorithm,
+                MazeGenerationSettings.DEFAULT_ALGORITHM
+        );
+
+        if (selectedAlgorithm.isBlank()) {
+            selectedAlgorithm = MazeGenerationSettings.DEFAULT_ALGORITHM;
         }
 
-        return switch (algorithm) {
+        return switch (selectedAlgorithm) {
+
+            case "Recursive Backtracker (DFS)" ->
+                    new DfsMazeGenerator();
 
             case "Randomized Prim's" ->
                     new PrimsMazeGenerator();
@@ -1069,8 +1085,9 @@ public final class MazeGenerationController {
             case "Wilson's" ->
                     new WilsonsMazeGenerator();
 
-            default ->
-                    new DfsMazeGenerator();
+            default -> throw new IllegalArgumentException(
+                    "Unsupported generation algorithm: " + selectedAlgorithm
+            );
         };
     }
 

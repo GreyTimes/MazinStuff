@@ -118,6 +118,8 @@ public final class MazeFileManager {
 
     private Runnable refreshDocumentTabs = () -> { };
 
+    private Consumer<String> solverSelectionChanged = ignored -> { };
+
     private Supplier<List<MazeDocument>> openDocumentsSupplier =
             List::of;
 
@@ -187,6 +189,18 @@ public final class MazeFileManager {
         this.openDocumentForFile = Objects.requireNonNull(
                 openDocumentForFile,
                 "Document open callback cannot be null."
+        );
+    }
+
+    /**
+     * Connects the active workspace's solver selector to a loaded document.
+     * The selected solver is document-level state, so loading a file must
+     * restore both the MazeDocument property and the visible selector.
+     */
+    public void setSolverSelectionCallback(Consumer<String> callback) {
+        solverSelectionChanged = Objects.requireNonNull(
+                callback,
+                "Solver-selection callback cannot be null."
         );
     }
 
@@ -691,6 +705,13 @@ public final class MazeFileManager {
             data.put(
                     "fogRadius",
                     document.getFogRadius()
+            );
+
+            // DOCUMENT-LEVEL SOLVER PREFERENCE
+            // Optional in format version 3 so existing v1-v3 files remain valid.
+            data.put(
+                    "solverAlgorithm",
+                    document.getSolverAlgorithm()
             );
 
             // GENERATION SETTINGS
@@ -1248,6 +1269,9 @@ public final class MazeFileManager {
                             rows
                     );
 
+            String loadedSolverAlgorithm =
+                    readSolverAlgorithm(data.get("solverAlgorithm"));
+
             // CREATE CORRECT GRID
 
             MazeGrid loadedGrid = switch (topology) {
@@ -1533,6 +1557,8 @@ public final class MazeFileManager {
 
             document.setGenerationSettings(loadedSettings);
 
+            document.setSolverAlgorithm(loadedSolverAlgorithm);
+
             document.setFogOfWarEnabled(loadedFogEnabled);
 
             document.setFogRadius(loadedFogRadius);
@@ -1660,7 +1686,8 @@ public final class MazeFileManager {
                     loadedSettings,
                     loadedSeed,
                     loadedFogEnabled,
-                    loadedFogRadius
+                    loadedFogRadius,
+                    loadedSolverAlgorithm
             );
 
             // UPDATE STATISTICS
@@ -1701,6 +1728,43 @@ public final class MazeFileManager {
     }
 
     // GENERATION SETTINGS RESTORATION
+
+    private static final String DEFAULT_SOLVER_ALGORITHM =
+            "Breadth-First Search (BFS)";
+
+    private static final List<String> SUPPORTED_GENERATION_ALGORITHMS = List.of(
+            "Recursive Backtracker (DFS)",
+            "Randomized Prim's",
+            "Randomized Kruskal's",
+            "Aldous-Broder",
+            "Wilson's"
+    );
+
+    private static final List<String> SUPPORTED_SOLVER_ALGORITHMS = List.of(
+            "Breadth-First Search (BFS)",
+            "Depth-First Search (DFS)",
+            "Dijkstra's Algorithm"
+    );
+
+    /**
+     * Older .maze files did not store the selected solver. Those files retain
+     * the application's original BFS default. Unknown names are rejected
+     * instead of silently selecting a different pathfinding implementation.
+     */
+    private static String readSolverAlgorithm(Object savedValue) {
+        if (savedValue == null) {
+            return DEFAULT_SOLVER_ALGORITHM;
+        }
+
+        if (!(savedValue instanceof String solver)
+                || !SUPPORTED_SOLVER_ALGORITHMS.contains(solver)) {
+            throw new IllegalArgumentException(
+                    "Unsupported saved solver algorithm: " + savedValue
+            );
+        }
+
+        return solver;
+    }
 
     private static MazeGenerationSettings readGenerationSettings(
             Map<?, ?> data,
@@ -1764,6 +1828,12 @@ public final class MazeFileManager {
                 "Generation algorithm"
         );
 
+        if (!SUPPORTED_GENERATION_ALGORITHMS.contains(algorithm)) {
+            throw new IllegalArgumentException(
+                    "Unsupported saved generation algorithm: " + algorithm
+            );
+        }
+
         if (!(savedSettings.get("complexityFactor") instanceof Number complexity)) {
 
             throw new IllegalArgumentException(
@@ -1787,7 +1857,8 @@ public final class MazeFileManager {
             MazeGenerationSettings settings,
             long seed,
             boolean fogEnabled,
-            int fogRadius
+            int fogRadius,
+            String solverAlgorithm
     ) {
 
         // TOPOLOGY
@@ -1821,6 +1892,9 @@ public final class MazeFileManager {
         dependencies.algorithmCombo().setValue(
                 settings.algorithm()
         );
+
+        // DOCUMENT-LEVEL SOLVER
+        solverSelectionChanged.accept(solverAlgorithm);
 
         // DIMENSIONS
 
