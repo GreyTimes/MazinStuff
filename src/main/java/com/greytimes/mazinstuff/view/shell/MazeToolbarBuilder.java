@@ -1,143 +1,213 @@
-
 package com.greytimes.mazinstuff.view.shell;
 
-import javafx.geometry.Orientation;
-import javafx.scene.control.*;
-import javafx.scene.paint.Color;
+import javafx.geometry.Insets;
+import javafx.scene.control.Button;
+import javafx.scene.control.ContentDisplay;
+import javafx.scene.control.Separator;
+import javafx.scene.control.ToolBar;
+import javafx.scene.control.Tooltip;
+import javafx.scene.control.ToggleButton;
 import javafx.scene.shape.SVGPath;
-import javafx.scene.shape.StrokeLineCap;
-import javafx.scene.shape.StrokeLineJoin;
 
+/**
+ * Creates the application's main toolbar.
+ *
+ * The Commands record contains the controls shared by the toolbar,
+ * menu bar and centralized application command manager.
+ */
 public final class MazeToolbarBuilder {
 
-    private MazeToolbarBuilder() {}
+    private MazeToolbarBuilder() {
+    }
 
+    /**
+     * Shared toolbar controls.
+     *
+     * The thirteen-argument constructor is retained so existing
+     * MazeUIBuilder construction remains compatible.
+     */
     public record Commands(
-            Button newMaze, Button open, Button save, Button saveAs,
-            Button generate, Button pause, Button resume, Button stop,
-            ToggleButton solve, ToggleButton playMode,
-            Button zoomIn, Button zoomOut, Button fit
-    ) {}
+            Button newMaze,
+            Button open,
+            Button save,
+            Button saveAs,
+            Button generate,
+            Button pause,
+            Button resume,
+            Button stop,
+            ToggleButton solve,
+            ToggleButton playMode,
+            Button zoomIn,
+            Button zoomOut,
+            Button fit,
+            Button undo,
+            Button redo
+    ) {
 
-    public static ToolBar create(Commands c) {
-        ToolBar bar = new ToolBar(
-                tool("new", "New Maze", c.newMaze()),
-                tool("open", "Open Maze", c.open()),
-                tool("save", "Save", c.save()),
-                tool("save-as", "Save As", c.saveAs()),
-                new Separator(Orientation.VERTICAL),
+        /**
+         * Backwards-compatible constructor for the existing UI builder.
+         */
+        public Commands(
+                Button newMaze,
+                Button open,
+                Button save,
+                Button saveAs,
+                Button generate,
+                Button pause,
+                Button resume,
+                Button stop,
+                ToggleButton solve,
+                ToggleButton playMode,
+                Button zoomIn,
+                Button zoomOut,
+                Button fit
+        ) {
+            this(
+                    newMaze,
+                    open,
+                    save,
+                    saveAs,
+                    generate,
+                    pause,
+                    resume,
+                    stop,
+                    solve,
+                    playMode,
+                    zoomIn,
+                    zoomOut,
+                    fit,
+                    new Button("Undo"),
+                    new Button("Redo")
+            );
+        }
+    }
 
-                tool("generate", "Generate Maze", c.generate()),
-                tool("pause", "Pause Generation", c.pause()),
-                tool("resume", "Resume Generation", c.resume()),
-                tool("stop", "Stop Generation", c.stop()),
-                new Separator(Orientation.VERTICAL),
+    /**
+     * Builds the main toolbar.
+     */
+    public static ToolBar create(Commands commands) {
+        ToolBar toolbar = new ToolBar();
 
-                tool("solve", "Show / Hide Solution", c.solve()),
-                tool("play", "Play Mode", c.playMode()),
-                tool("undo", "Undo (not available yet)", null),
-                tool("redo", "Redo (not available yet)", null),
-                new Separator(Orientation.VERTICAL),
+        toolbar.setId("main-toolbar");
+        toolbar.setPadding(new Insets(5, 8, 5, 8));
 
-                tool("zoom-in", "Zoom In", c.zoomIn()),
-                tool("zoom-out", "Zoom Out", c.zoomOut()),
-                tool("fit", "Fit Maze to View", c.fit())
+        // FILE
+
+        configure(commands.newMaze(), "M12 5v14 M5 12h14", "New Maze", "Ctrl+N");
+        configure(commands.open(), "M3 6h7l2 2h9v10H3z", "Open", "Ctrl+O");
+        configure(commands.save(), "M4 3h14l3 3v15H3V3z M7 3v6h10V3 M7 21v-8h10v8", "Save", "Ctrl+S");
+        configure(commands.saveAs(), "M4 3h14l3 3v15H3V3z M7 3v6h10V3 M7 21v-8h10v8", "Save As", "Ctrl+Shift+S");
+
+        toolbar.getItems().addAll(
+                commands.newMaze(),
+                commands.open(),
+                commands.save(),
+                commands.saveAs(),
+                new Separator()
         );
 
-        bar.setId("main-toolbar");
-        return bar;
+        // EDIT
+
+        configure(commands.undo(), "M9 14 4 9l5-5 M4 9h10a6 6 0 0 1 0 12h-2", "Undo", "Ctrl+Z");
+        configure(commands.redo(), "M15 14 20 9l-5-5 M20 9H10a6 6 0 0 0 0 12h2", "Redo", "Ctrl+Y");
+
+        toolbar.getItems().addAll(
+                commands.undo(),
+                commands.redo(),
+                new Separator()
+        );
+
+        // GENERATION
+
+        configure(commands.generate(), "M8 5v14l11-7z", "Generate Maze", null);
+        configure(commands.pause(), "M7 5h4v14H7z M15 5h4v14h-4z", "Pause Generation", null);
+        configure(commands.resume(), "M8 5v14l11-7z", "Resume Generation", null);
+        configure(commands.stop(), "M6 6h12v12H6z", "Stop Generation", null);
+
+        toolbar.getItems().addAll(
+                commands.generate(),
+                commands.pause(),
+                commands.resume(),
+                commands.stop(),
+                new Separator()
+        );
+
+        // SOLVE AND PLAY
+
+        configure(commands.solve(), "M5 3h14v18H5z M8 8h8 M8 12h8 M8 16h5", "Show / Hide Solution", null);
+        configure(commands.playMode(), "M8 5v14l11-7z", "Playable Mode", null);
+
+        toolbar.getItems().addAll(
+                commands.solve(),
+                commands.playMode(),
+                new Separator()
+        );
+
+        // VIEWPORT
+
+        configure(commands.zoomIn(), "M12 5v14 M5 12h14", "Zoom In", "Ctrl++");
+        configure(commands.zoomOut(), "M5 12h14", "Zoom Out", "Ctrl+-");
+        configure(commands.fit(), "M4 8V4h4 M16 4h4v4 M20 16v4h-4 M8 20H4v-4", "Fit Maze to View", null);
+
+        toolbar.getItems().addAll(
+                commands.zoomIn(),
+                commands.zoomOut(),
+                commands.fit()
+        );
+
+        return toolbar;
     }
 
-    private static Button tool(
-            String iconName,
+    private static void configure(
+            Button button,
+            String path,
             String tooltip,
-            ButtonBase command
+            String shortcut
     ) {
-        Button button = new Button();
-        SVGPath graphic = new SVGPath();
-
-        graphic.setContent(iconPath(iconName));
-        graphic.setFill(Color.TRANSPARENT);
-        graphic.setStroke(Color.web("#64748B"));
-        graphic.setStrokeWidth(1.8);
-        graphic.setStrokeLineCap(StrokeLineCap.ROUND);
-        graphic.setStrokeLineJoin(StrokeLineJoin.ROUND);
-        graphic.setMouseTransparent(true);
-
-        button.setGraphic(graphic);
-        button.setTooltip(new Tooltip(tooltip));
-        button.setAccessibleText(tooltip);
-        button.setId("toolbar-" + iconName);
-        button.setMinSize(38, 34);
-        button.setPrefSize(38, 34);
-        button.setFocusTraversable(false);
-
-        if (command == null) {
-            button.setDisable(true);
-        } else {
-            button.disableProperty().bind(command.disableProperty());
-            button.setOnAction(event -> command.fire());
+        if (button == null) {
+            return;
         }
 
-        return button;
+        button.setGraphic(createIcon(path));
+        button.setTooltip(new Tooltip(
+                shortcut == null
+                        ? tooltip
+                        : tooltip + " (" + shortcut + ")"
+        ));
+        button.setAccessibleText(tooltip);
+        button.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+        button.setFocusTraversable(false);
     }
 
-    private static String iconPath(String name) {
-        return switch (name) {
-            case "new" ->
-                    "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z " +
-                            "M14 2v6h6 M12 11v6 M9 14h6";
+    private static void configure(
+            ToggleButton button,
+            String path,
+            String tooltip,
+            String shortcut
+    ) {
+        if (button == null) {
+            return;
+        }
 
-            case "open" ->
-                    "M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z " +
-                            "M3 11h18";
+        button.setGraphic(createIcon(path));
+        button.setTooltip(new Tooltip(
+                shortcut == null
+                        ? tooltip
+                        : tooltip + " (" + shortcut + ")"
+        ));
+        button.setAccessibleText(tooltip);
+        button.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+        button.setFocusTraversable(false);
+    }
 
-            case "save" ->
-                    "M5 3h12l4 4v14H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z " +
-                            "M8 3v6h8V3 M8 21v-8h8v8";
+    private static SVGPath createIcon(String path) {
+        SVGPath icon = new SVGPath();
 
-            case "save-as" ->
-                    "M5 3h12l4 4v7 M8 3v6h8 M5 21h7 " +
-                            "M17 18l4-4 2 2-4 4-3 1z";
+        icon.setContent(path);
+        icon.setScaleX(0.9);
+        icon.setScaleY(0.9);
+        icon.setStyle("-fx-fill: -fx-text-base-color;");
 
-            case "generate", "resume" ->
-                    "M8 5l12 7-12 7z";
-
-            case "pause" ->
-                    "M8 5v14 M16 5v14";
-
-            case "stop" ->
-                    "M6 6h12v12H6z";
-
-            case "solve" ->
-                    "M10 4a6 6 0 1 0 0 12a6 6 0 0 0 0-12z " +
-                            "M15 15l6 6 M7 10l2 2 4-4";
-
-            case "play" ->
-                    "M12 12a4 4 0 1 0 0-8a4 4 0 0 0 0 8z " +
-                            "M5 21a7 7 0 0 1 14 0";
-
-            case "undo" ->
-                    "M9 14l-5-5 5-5 M4 9h10a6 6 0 0 1 0 12h-2";
-
-            case "redo" ->
-                    "M15 4l5 5-5 5 M20 9H10a6 6 0 0 0 0 12h2";
-
-            case "zoom-in" ->
-                    "M10 4a6 6 0 1 0 0 12a6 6 0 0 0 0-12z " +
-                            "M15 15l6 6 M10 7v6 M7 10h6";
-
-            case "zoom-out" ->
-                    "M10 4a6 6 0 1 0 0 12a6 6 0 0 0 0-12z " +
-                            "M15 15l6 6 M7 10h6";
-
-            case "fit" ->
-                    "M8 3H3v5 M3 3l7 7 M16 3h5v5 M21 3l-7 7 " +
-                            "M3 16v5h5 M3 21l7-7 M21 16v5h-5 M21 21l-7-7";
-
-            default -> throw new IllegalArgumentException(
-                    "Unknown toolbar icon: " + name
-            );
-        };
+        return icon;
     }
 }

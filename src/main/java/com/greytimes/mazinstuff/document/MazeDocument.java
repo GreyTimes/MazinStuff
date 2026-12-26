@@ -1,76 +1,63 @@
 package com.greytimes.mazinstuff.document;
 
+import com.greytimes.mazinstuff.document.history.MazeEditHistory;
 import com.greytimes.mazinstuff.gameplay.Player;
 import com.greytimes.mazinstuff.model.grid.Cell;
 import com.greytimes.mazinstuff.model.grid.MazeGrid;
+import com.greytimes.mazinstuff.model.topology.TopologyType;
 
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Random;
 import java.util.UUID;
 
 /**
- * Represents one independently managed maze document.
+ * Owns the complete state of one open maze document.
  *
- * A document owns all state belonging to one maze:
- * - Grid and topology.
- * - Player and player position.
- * - Solution path and solver selection.
- * - Generation configuration and seed.
- * - Fog-of-war configuration.
- * - Gameplay state.
- * - Generation progress and status.
- * - File metadata.
- *
- * This class deliberately has no dependency on JavaFX.
+ * Each document has its own maze, player, generation state,
+ * solution, file metadata and edit history.
  */
 public final class MazeDocument {
 
-    // IDENTITY
+    private static final String DEFAULT_SOLVER_ALGORITHM =
+            "Breadth-First Search (BFS)";
 
-    private final UUID id;
+    private final UUID id = UUID.randomUUID();
 
-    // MAZE STATE
+    private final Player player = new Player();
+
+    private final MazeEditHistory editHistory;
 
     private MazeGrid grid;
 
-    private final Player player;
-
     private List<Cell> solutionPath = List.of();
-
-    // GENERATION CONFIGURATION
 
     private MazeGenerationSettings generationSettings;
 
     private long seed;
 
     private String solverAlgorithm =
-            "Breadth-First Search (BFS)";
+            DEFAULT_SOLVER_ALGORITHM;
 
     private boolean solutionVisible;
 
-    // GAMEPLAY SETTINGS
+    private boolean playModeEnabled;
 
     private boolean fogOfWarEnabled;
 
-    private int fogRadius;
-
-    private boolean playModeEnabled;
+    private int fogRadius = 2;
 
     private boolean customSelectionPending;
-
-    // GENERATION RUNTIME STATE
 
     private boolean generationRunning;
 
     private boolean generationPaused;
 
-    private String generationStatus = "Ready.";
+    private String generationStatus = "Ready";
 
     private Cell generationHead;
-
-    // FILE METADATA
 
     private Path filePath;
 
@@ -78,49 +65,26 @@ public final class MazeDocument {
 
     // CONSTRUCTORS
 
-    /**
-     * Creates a new empty document using a generated seed.
-     */
     public MazeDocument() {
-        this(System.currentTimeMillis());
+        this(new Random().nextLong());
     }
 
-    /**
-     * Creates a new empty document using the supplied seed.
-     *
-     * This constructor is also useful for deterministic tests.
-     */
     public MazeDocument(long seed) {
-
-        this.id = UUID.randomUUID();
-
-        this.player = new Player();
-
-        this.generationSettings =
-                MazeGenerationSettings.defaults();
-
         this.seed = seed;
 
-        this.fogOfWarEnabled = false;
+        generationSettings = new MazeGenerationSettings(
+                TopologyType.RECTANGULAR,
+                20,
+                20,
+                com.greytimes.mazinstuff.model.configuration.EntranceExitMode.LEFT_TO_RIGHT,
+                MazeGenerationSettings.DEFAULT_ALGORITHM,
+                0.5
+        );
 
-        this.fogRadius = 2;
-
-        this.playModeEnabled = false;
-
-        this.customSelectionPending = false;
-
-        this.generationRunning = false;
-
-        this.generationPaused = false;
-
-        this.generationStatus = "Ready.";
-
-        this.solutionVisible = false;
-
-        this.modified = false;
+        editHistory = new MazeEditHistory(this::markModified);
     }
 
-    // IDENTITY
+    // ID
 
     public UUID getId() {
         return id;
@@ -133,28 +97,24 @@ public final class MazeDocument {
     }
 
     /**
-     * Assigns a grid to this document.
+     * Replaces this document's maze.
      *
-     * Replacing the grid invalidates the previous player position,
-     * solution and generation head because they belong to the old grid.
+     * A replacement grid invalidates the old player's position,
+     * solution, generation head and edit history.
      */
     public void setGrid(MazeGrid grid) {
-
-        if (this.grid == grid) {
-            return;
-        }
-
         this.grid = grid;
 
         player.reset();
 
         solutionPath = List.of();
-
         solutionVisible = false;
 
         generationHead = null;
 
         customSelectionPending = false;
+
+        editHistory.clear();
 
         markModified();
     }
@@ -165,6 +125,12 @@ public final class MazeDocument {
         return player;
     }
 
+    // EDIT HISTORY
+
+    public MazeEditHistory getEditHistory() {
+        return editHistory;
+    }
+
     // SOLUTION
 
     public List<Cell> getSolutionPath() {
@@ -172,48 +138,42 @@ public final class MazeDocument {
     }
 
     /**
-     * Sets the solution path belonging to this document.
+     * Stores a solution path belonging to this document's grid.
      *
-     * Every cell must belong to this document's current grid.
-     * Passing null or an empty list clears the solution.
+     * A solution from another document must not be assigned here.
      */
     public void setSolutionPath(List<Cell> solutionPath) {
-
-        if (solutionPath == null || solutionPath.isEmpty()) {
+        if (solutionPath == null) {
             this.solutionPath = List.of();
             return;
         }
 
-        if (grid == null) {
-            throw new IllegalStateException(
-                    "Cannot assign a solution without a maze grid."
+        if (grid == null && !solutionPath.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "A solution cannot be assigned without a maze grid."
             );
         }
 
-        List<Cell> copiedPath = List.copyOf(solutionPath);
-
-        for (Cell cell : copiedPath) {
-
-            if (!grid.getAllCells().contains(cell)) {
+        for (Cell cell : solutionPath) {
+            if (cell == null || !grid.getAllCells().contains(cell)) {
                 throw new IllegalArgumentException(
-                        "Solution contains a cell that does not belong "
-                                + "to this document's grid."
+                        "The solution path contains a cell that does not belong to this document."
                 );
             }
         }
 
-        this.solutionPath = copiedPath;
+        this.solutionPath = List.copyOf(solutionPath);
     }
 
     public boolean isSolutionVisible() {
         return solutionVisible;
     }
 
-    public void setSolutionVisible(boolean visible) {
-        this.solutionVisible = visible;
+    public void setSolutionVisible(boolean solutionVisible) {
+        this.solutionVisible = solutionVisible;
     }
 
-    // GENERATION CONFIGURATION
+    // GENERATION SETTINGS
 
     public MazeGenerationSettings getGenerationSettings() {
         return generationSettings;
@@ -222,17 +182,10 @@ public final class MazeDocument {
     public void setGenerationSettings(
             MazeGenerationSettings generationSettings
     ) {
-
-        Objects.requireNonNull(
+        this.generationSettings = Objects.requireNonNull(
                 generationSettings,
                 "Generation settings cannot be null."
         );
-
-        if (this.generationSettings.equals(generationSettings)) {
-            return;
-        }
-
-        this.generationSettings = generationSettings;
 
         markModified();
     }
@@ -244,39 +197,39 @@ public final class MazeDocument {
     }
 
     public void setSeed(long seed) {
-
         if (this.seed == seed) {
             return;
         }
 
         this.seed = seed;
-
         markModified();
     }
 
-    // SOLVER SELECTION
+    // SOLVER
 
     public String getSolverAlgorithm() {
         return solverAlgorithm;
     }
 
     public void setSolverAlgorithm(String solverAlgorithm) {
-
         if (solverAlgorithm == null || solverAlgorithm.isBlank()) {
             throw new IllegalArgumentException(
-                    "Solver algorithm cannot be empty."
+                    "Solver algorithm cannot be blank."
             );
         }
 
-        String normalized = solverAlgorithm.trim();
-
-        if (this.solverAlgorithm.equals(normalized)) {
-            return;
-        }
-
-        this.solverAlgorithm = normalized;
-
+        this.solverAlgorithm = solverAlgorithm;
         markModified();
+    }
+
+    // PLAY MODE
+
+    public boolean isPlayModeEnabled() {
+        return playModeEnabled;
+    }
+
+    public void setPlayModeEnabled(boolean playModeEnabled) {
+        this.playModeEnabled = playModeEnabled;
     }
 
     // FOG OF WAR
@@ -285,15 +238,8 @@ public final class MazeDocument {
         return fogOfWarEnabled;
     }
 
-    public void setFogOfWarEnabled(boolean enabled) {
-
-        if (this.fogOfWarEnabled == enabled) {
-            return;
-        }
-
-        this.fogOfWarEnabled = enabled;
-
-        markModified();
+    public void setFogOfWarEnabled(boolean fogOfWarEnabled) {
+        this.fogOfWarEnabled = fogOfWarEnabled;
     }
 
     public int getFogRadius() {
@@ -301,48 +247,23 @@ public final class MazeDocument {
     }
 
     public void setFogRadius(int fogRadius) {
-
-        if (fogRadius < 1) {
+        if (fogRadius <= 0) {
             throw new IllegalArgumentException(
-                    "Fog radius must be at least one."
+                    "Fog radius must be positive."
             );
         }
 
-        if (this.fogRadius == fogRadius) {
-            return;
-        }
-
         this.fogRadius = fogRadius;
-
-        markModified();
     }
 
-    // GAMEPLAY STATE
+    // CUSTOM ENTRANCE / EXIT SELECTION
 
-    /**
-     * Whether playable mode is enabled for this document.
-     *
-     * This is runtime state and does not affect the saved-file
-     * modification indicator.
-     */
-    public boolean isPlayModeEnabled() {
-        return playModeEnabled;
-    }
-
-    public void setPlayModeEnabled(boolean enabled) {
-        this.playModeEnabled = enabled;
-    }
-
-    /**
-     * True when generation completed with custom entrance/exit
-     * selection still waiting for the user.
-     */
     public boolean isCustomSelectionPending() {
         return customSelectionPending;
     }
 
-    public void setCustomSelectionPending(boolean pending) {
-        this.customSelectionPending = pending;
+    public void setCustomSelectionPending(boolean customSelectionPending) {
+        this.customSelectionPending = customSelectionPending;
     }
 
     // GENERATION RUNTIME STATE
@@ -351,10 +272,10 @@ public final class MazeDocument {
         return generationRunning;
     }
 
-    public void setGenerationRunning(boolean running) {
-        this.generationRunning = running;
+    public void setGenerationRunning(boolean generationRunning) {
+        this.generationRunning = generationRunning;
 
-        if (!running) {
+        if (!generationRunning) {
             generationPaused = false;
         }
     }
@@ -363,40 +284,30 @@ public final class MazeDocument {
         return generationPaused;
     }
 
-    public void setGenerationPaused(boolean paused) {
-        this.generationPaused = paused;
+    public void setGenerationPaused(boolean generationPaused) {
+        this.generationPaused = generationPaused;
     }
 
     public String getGenerationStatus() {
         return generationStatus;
     }
 
-    public void setGenerationStatus(String status) {
-
-        this.generationStatus =
-                status == null || status.isBlank()
-                        ? "Ready."
-                        : status;
+    public void setGenerationStatus(String generationStatus) {
+        this.generationStatus = generationStatus == null
+                ? ""
+                : generationStatus;
     }
 
-    /**
-     * Returns the current generation head for this document.
-     *
-     * The head is a cell from this document's grid. The view can
-     * display it when this document becomes active.
-     */
     public Cell getGenerationHead() {
         return generationHead;
     }
 
     public void setGenerationHead(Cell generationHead) {
-
         if (generationHead != null
-                && grid != null
-                && !grid.getAllCells().contains(generationHead)) {
-
+                && (grid == null
+                || !grid.getAllCells().contains(generationHead))) {
             throw new IllegalArgumentException(
-                    "Generation head does not belong to this document's grid."
+                    "The generation head must belong to this document's maze."
             );
         }
 
@@ -409,11 +320,33 @@ public final class MazeDocument {
         return Optional.ofNullable(filePath);
     }
 
+    /**
+     * Returns the visible document name.
+     *
+     * Untitled documents use the default name. Saved documents use
+     * the file name without modifying the underlying path.
+     */
     public String getDisplayName() {
-        return filePath == null
-                ? "Untitled"
-                : filePath.getFileName().toString();
+        if (filePath == null || filePath.getFileName() == null) {
+            return "Untitled";
+        }
+
+        return filePath.getFileName().toString();
     }
+
+    /**
+     * Marks this document as saved at the specified path.
+     */
+    public void markSaved(Path filePath) {
+        this.filePath = Objects.requireNonNull(
+                filePath,
+                "Saved file path cannot be null."
+        ).toAbsolutePath().normalize();
+
+        modified = false;
+    }
+
+    // MODIFIED STATE
 
     public boolean isModified() {
         return modified;
@@ -423,19 +356,7 @@ public final class MazeDocument {
         modified = true;
     }
 
-    /**
-     * Records a successful save or load operation.
-     *
-     * The path is stored in normalized absolute form.
-     * The document is then considered unmodified.
-     */
-    public void markSaved(Path filePath) {
-
-        this.filePath = Objects.requireNonNull(
-                filePath,
-                "File path cannot be null."
-        ).toAbsolutePath().normalize();
-
-        this.modified = false;
+    public void clearModified() {
+        modified = false;
     }
 }

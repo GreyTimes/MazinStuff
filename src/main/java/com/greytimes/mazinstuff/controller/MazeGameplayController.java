@@ -1,6 +1,7 @@
 package com.greytimes.mazinstuff.controller;
 
 import com.greytimes.mazinstuff.document.MazeDocument;
+import com.greytimes.mazinstuff.document.history.commands.SetEntranceExitCommand;
 import com.greytimes.mazinstuff.gameplay.Player;
 
 import com.greytimes.mazinstuff.model.grid.Cell;
@@ -82,6 +83,12 @@ public final class MazeGameplayController {
 
         private Cell customStartCell;
 
+        /*
+         * Captured before the temporary START preview is applied.
+         * It allows undo to restore the previous endpoints correctly.
+         */
+        private SetEntranceExitCommand.EndpointState customSelectionBefore;
+
         private Timeline movementTimeline;
 
         private DoubleProperty animatedX;
@@ -106,6 +113,7 @@ public final class MazeGameplayController {
         canvasResolver = ignored -> dependencies.mazeCanvas();
         documentDisplayedPredicate = document ->
                 document != null && document == dependencies.documentSupplier().get();
+
         initializeActions();
     }
 
@@ -681,9 +689,12 @@ public final class MazeGameplayController {
 
         session.customSelectionActive = active;
 
-        if (!active) {
-            session.customStartCell = null;
-        }
+        /*
+         * Every new selection session starts without a previous click.
+         * The snapshot is captured when the user selects the START cell.
+         */
+        session.customStartCell = null;
+        session.customSelectionBefore = null;
 
         document.setCustomSelectionPending(active);
 
@@ -734,6 +745,17 @@ public final class MazeGameplayController {
 
         if (session.customStartCell == null) {
 
+            /*
+             * Capture the existing endpoints before displaying the
+             * temporary START preview. The snapshot also includes the
+             * selected START cell so undo can restore its prior state.
+             */
+            session.customSelectionBefore =
+                    SetEntranceExitCommand.capturePreviousState(
+                            grid,
+                            clickedCell
+                    );
+
             session.customStartCell = clickedCell;
 
             grid.setCustomEntrancePreview(
@@ -768,14 +790,21 @@ public final class MazeGameplayController {
 
         Cell selectedEnd = clickedCell;
 
-        grid.createCustomOpenings(
-                selectedStart,
-                selectedEnd
+        /*
+         * The command applies the custom openings and stores both
+         * the previous and resulting endpoint states for undo/redo.
+         */
+        document.getEditHistory().execute(
+                new SetEntranceExitCommand(
+                        grid,
+                        selectedStart,
+                        selectedEnd,
+                        session.customSelectionBefore
+                )
         );
 
-        document.markModified();
-
         session.customStartCell = null;
+        session.customSelectionBefore = null;
 
         session.customSelectionActive = false;
 
@@ -1003,6 +1032,7 @@ public final class MazeGameplayController {
         session.customSelectionActive = false;
 
         session.customStartCell = null;
+        session.customSelectionBefore = null;
 
         MazeCanvas canvas = canvasFor(document);
 
@@ -1546,6 +1576,7 @@ public final class MazeGameplayController {
         dependencies.fogOfWarToggle().setText("Fog of War: OFF");
 
         // VICTORY DIALOG
+
         Alert alert = new Alert(Alert.AlertType.INFORMATION);
 
         alert.setTitle("Victory!");
