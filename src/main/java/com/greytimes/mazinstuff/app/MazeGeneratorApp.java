@@ -30,6 +30,7 @@ import com.greytimes.mazinstuff.view.shell.MazeToolbarBuilder;
 import com.greytimes.mazinstuff.view.shell.MazeUIBuilder;
 
 import com.greytimes.mazinstuff.workspace.WorkspaceManager;
+import com.greytimes.mazinstuff.view.shell.WorkspaceAccessibilitySupport;
 
 import javafx.animation.PauseTransition;
 
@@ -155,10 +156,6 @@ public class MazeGeneratorApp extends javafx.application.Application {
         primaryStage.setTitle(
                 "Customizable JavaFX Maze Generator & Solver"
         );
-
-        primaryStage.setMinWidth(900);
-
-        primaryStage.setMinHeight(600);
 
         // INITIALIZE WORKSPACE
 
@@ -929,6 +926,9 @@ public class MazeGeneratorApp extends javafx.application.Application {
         // SHOW WINDOW
 
         primaryStage.setScene(scene);
+
+        // SCREEN-AWARE SIZING AND ACCESSIBILITY
+        WorkspaceAccessibilitySupport.install(scene, primaryStage);
 
         primaryStage.show();
 

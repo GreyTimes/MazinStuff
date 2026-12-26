@@ -1,0 +1,37 @@
+/*
+ * Focus-only accessibility cues.
+ * This stylesheet intentionally does not redefine application colors,
+ * control dimensions, menu bars, or toolbars. The focus ring uses the
+ * active JavaFX theme's text color instead of introducing a new accent.
+ */
+
+.button:focused,
+.label:focused,
+.toggle-button:focused,
+.menu-button:focused,
+.split-menu-button:focused,
+.combo-box:focused,
+.choice-box:focused,
+.text-field:focused,
+.text-area:focused,
+.spinner:focused,
+.date-picker:focused,
+.check-box:focused,
+.radio-button:focused,
+.tab-pane:focused,
+.split-pane:focused,
+.menu-bar:focused,
+.tool-bar:focused,
+.accessible-focus-region:focused,
+#workspace-pane:focused,
+.titled-pane:focused > .title,
+.scroll-pane:focused,
+.list-view:focused,
+.table-view:focused,
+.tree-view:focused {
+    -fx-effect: dropshadow(gaussian, -fx-text-base-color, 3, 0.85, 0, 0);
+}
+
+.slider:focused .thumb {
+    -fx-effect: dropshadow(gaussian, -fx-text-base-color, 3, 0.85, 0, 0);
+}
