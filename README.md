@@ -8,170 +8,181 @@
   Generate, visualize, solve and explore mazes with different geometries, algorithms and visual styles.
 </p>
 
-<p align="center">
-  <strong>Version 2.0.1</strong> · Java 21 · JavaFX 21
-</p>
+# Overview
 
-## Overview
+**A customizable JavaFX desktop application for generating, solving and exploring mazes.**
 
-**MazinStuff** is a desktop application built with Java and JavaFX that allows users to generate, solve and interact with procedurally generated mazes.
+MazinStuff supports multiple maze geometries, procedural generation algorithms, pathfinding, interactive gameplay and visual customization. Its redesigned desktop interface adds a multi-document workspace with tabs, split views and dockable tool panels.
 
-It combines multiple maze-generation algorithms, graph-based pathfinding, interactive gameplay and extensive visual customization in one application.
-
-Whether you want to experiment with algorithms, create interesting labyrinths or challenge yourself by navigating through them, MazinStuff provides the tools to do so.
-
-## What's New
-
-### Version 2.1.0
-
-- Optimized maze-generation algorithms.
-- Improved BFS, DFS and Dijkstra pathfinding implementations.
-- Reduced unnecessary rendering operations.
-- Improved canvas update handling.
-- Optimized maze construction and graph traversal.
-- Improved maze save/load compatibility.
+[Repository](https://github.com/GreyTimes/MazinStuff) ·
+[Releases](https://github.com/GreyTimes/MazinStuff/releases) ·
+[Issues](https://github.com/GreyTimes/MazinStuff/issues)
 
 ## Features
 
-### 1. Multiple Maze Geometries
+### Maze generation
 
-Generate mazes using four different topologies:
+Choose between four maze topologies:
 
-- **Rectangular** – Traditional grid-based mazes.
-- **Circular / Polar** – Ring-based mazes arranged around a center.
-- **Hexagonal** – Mazes made of six-sided cells.
-- **Triangular** – Mazes made of triangular cells.
+- **Rectangular** — traditional grid-based mazes.
+- **Circular** — ring-based mazes arranged around a center.
+- **Hexagonal** — mazes built from six-sided cells.
+- **Triangular** — mazes built from triangular cells.
 
-### 2. Maze Generation Algorithms
+Five generation algorithms are available:
 
-Choose between five generation algorithms:
+- Recursive Backtracker (DFS)
+- Randomized Prim's
+- Randomized Kruskal's
+- Aldous-Broder
+- Wilson's
 
-| Algorithm | Description |
-|---|---|
-| Recursive Backtracker (DFS) | Creates long, winding corridors. |
-| Randomized Prim's | Produces branched maze structures. |
-| Randomized Kruskal's | Builds mazes using randomized edge selection. |
-| Aldous-Broder | Uses random walks to generate uniform spanning trees. |
-| Wilson's | Generates uniform spanning trees using loop-erased random walks. |
+Generation settings include dimensions, animation speed, complexity, entrance/exit configuration and a reproducible seed.
 
-Generation speed and maze complexity can be customized.
+### Solving and gameplay
 
-### 3. Pathfinding & Solving
+Three pathfinding algorithms are provided:
 
-Explore different approaches to solving mazes:
+- Breadth-First Search (BFS)
+- Depth-First Search (DFS)
+- Dijkstra's Algorithm
 
-- **Breadth-First Search (BFS)** – Finds a path with the fewest cell transitions in an unweighted maze.
-- **Depth-First Search (DFS)** – Explores possible routes using depth-first traversal.
-- **Dijkstra's Algorithm** – Finds a minimum-cost path using weighted distances.
+Additional capabilities include:
 
-View the generated solution directly on the maze canvas.
+- Visual solution-path rendering.
+- Playable mazes with keyboard movement.
+- Fog of War and adjustable visibility radius.
+- Player progress and maze statistics.
+- Custom entrance and exit selection.
 
-### 4. Interactive Gameplay & Fog of War
+### Multi-document workspace
 
-Turn generated mazes into playable puzzles.
+The redesigned interface supports working with several mazes in one application window.
 
-- Navigate through mazes using keyboard controls or mouse interaction, depending on the topology.
-- Discover passages and explore the maze yourself.
-- Enable **Fog of War** to hide unexplored cells.
-- Adjust the visibility radius.
-- Track your progress as you approach the exit.
+- Open multiple maze documents in separate tabs.
+- Switch between documents without losing their individual settings.
+- Keep generation, solver, solution and player state associated with the relevant document.
+- Close documents individually with unsaved-change confirmation.
+- Open an already-open `.maze` file without creating a duplicate document.
 
-### 5. Advanced Theme & Appearance Customization
+### Split workspace
 
-Make your mazes look the way you want.
+Display two maze documents simultaneously.
 
-Choose from predefined themes:
+- Split the workspace to the right or down.
+- Use independent tabs in each pane.
+- Move a document between panes.
+- Resize the split divider.
+- Close a pane while preserving its documents.
 
-- Default Dark
-- Cyberpunk
-- Retro Arcade
-- Classic Blueprint
-- Forest Dungeon
+### Dockable panels
 
-Customize individual colors, including:
+The workspace includes dockable tool and statistics panels.
 
-- Canvas background and floor.
-- Wall color.
-- Player tint.
-- Solution highlight.
-- Generation head.
-- Entrance and exit colors.
+- Dock panels to the left, right, top or bottom.
+- Float panels in independent windows.
+- Collapse and expand panels.
+- Move panels using the docking interface.
+- Restore the default dock layout.
 
-Additional rendering options include:
+### Appearance customization
 
-- Adjustable wall thickness.
-- Rounded or square wall corners.
-- Solid, dashed and dotted wall styles.
-- Dark and Light interface modes.
+Customize the application's appearance and the maze rendering independently.
 
-**Theme preferences are saved automatically**, so your chosen appearance is restored when you reopen the application.
+- Light and Dark application appearance.
+- Maze theme presets and custom colors.
+- Wall thickness and corner styles.
+- Solid, dashed and dotted wall rendering.
+- Customization of the maze background, walls, player, solution and openings.
 
-### 6. Maze Management & Export
+Application theme preferences are saved automatically.
 
-- Save generated mazes to `.maze` files.
-- Load previously saved mazes.
-- Export maze canvases as PNG images.
+**Workspace layout limitation:** dock positions, floating-panel arrangements and document split layouts are currently session settings. They are not restored automatically after restarting the application.
+
+### Maze files and tools
+
+- Save and load `.maze` files.
+- Export maze images as PNG and JPG.
 - Reproduce mazes using generation seeds.
-- Share maze configurations through share codes.
+- Copy and share maze configurations.
 - Access the Daily Maze Challenge.
+- Inspect maze statistics.
+- Compare generation and solving performance using the benchmarking tools.
 
-### 7. Statistics & Performance Benchmarking
+---
 
-Explore maze-generation and solving performance through:
+## Application interface
 
-- Total cell count.
-- Dead-end count.
-- Solution path length.
-- Algorithm performance comparisons.
-- Generation and solving benchmarks.
+The redesigned interface is organized into five main areas:
 
-## Getting Started
+| Area | Purpose |
+|---|---|
+| Menu bar | File management, editing, view controls, maze operations, tools and workspace commands. |
+| Main toolbar | Frequently used document, generation and zoom commands. |
+| Tool sidebar | Generation, editing, solving, gameplay, appearance and tool controls. |
+| Central workspace | Document tabs, maze canvases and optional split panes. |
+| Status bar | Application and workspace status. |
 
-### For Users – Windows
+The sidebar is organized into the following sections:
 
-The easiest way to use MazinStuff is through the standalone Windows installer.
+- **Maze Generation** — algorithm, speed, complexity, seed and generation.
+- **Maze Editor** — topology, dimensions and entrance/exit settings.
+- **Solver** — solver selection and solution visibility.
+- **Play Mode** — player controls and Fog of War.
+- **Appearance** — theme and customization controls.
+- **Tools** — file operations, export, benchmarking, Daily Challenge and share codes.
 
-1. Visit the [GitHub Releases](https://github.com/GreyTimes/MazinStuff/releases) page.
-2. Download the latest `MazinStuff-2.0.0.exe` installer.
-3. Run the installer and follow the installation instructions.
-4. Launch MazinStuff from your Desktop or Start Menu.
+Statistics are available through a separate dockable panel.
 
-**You do not need to install Java separately.** The Windows distribution includes its own Java runtime.
+See the [User Guide](docs/USER_GUIDE.md) for detailed instructions.
 
-### Basic Usage
+## Screenshots
 
-1. Select a maze topology.
-2. Choose a generation algorithm.
-3. Configure the maze dimensions and other generation settings.
-4. Select an entrance and exit mode.
-5. Click **Generate Labyrinth**.
-6. Use **Show Solution** to visualize a route through the maze.
-7. Enable **Playable Mode** to explore the maze yourself.
-8. Customize its appearance through the theme customizer.
-9. Save or export your generated maze.
+Screenshots of the redesigned interface should be captured from the current application build and committed under `docs/screenshots/`.
 
-Use the information icons (`ℹ`) throughout the interface for additional explanations of individual controls and algorithms.
+The screenshot capture checklist is documented in [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md).
 
-## For Developers
+Only screenshots of the actual application should be used. The previous interface and illustrative mockups should not be presented as the redesigned workspace.
 
-### Requirements
+---
 
-- JDK 21.
-- Gradle (included through the Gradle Wrapper).
-- Internet connection for the initial dependency download.
+## Getting started
 
-The application uses JavaFX 21 and Gson.
+### Windows installer
 
-### Clone the Repository
+For end users, use the Windows installer attached to a published GitHub release:
+
+1. Open [MazinStuff Releases](https://github.com/GreyTimes/MazinStuff/releases).
+2. Select the release you intend to install.
+3. Download its Windows installer, if one is attached.
+4. Run the downloaded installer and follow its instructions.
+5. Launch MazinStuff from the installed application shortcut.
+
+Installer filenames and availability depend on the published release. Check its release notes and attached assets rather than relying on an old installer filename.
+
+A self-contained Windows distribution is intended to provide its own Java runtime. A separate JDK is required when running the application from source.
+
+**Important:** use a release that explicitly includes the redesigned workspace. An older installer may not contain the multi-document interface.
+
+### Requirements for development
+
+- JDK 25.
+- Git.
+- Internet access for the initial Gradle dependency download.
+- The Gradle Wrapper included in the repository.
+
+No separate Gradle installation is required.
+
+### Clone the repository
 
 ```bash
 git clone https://github.com/GreyTimes/MazinStuff.git
 cd MazinStuff
 ```
 
-### Run the Application
+### Run the application
 
-**Windows:**
+**Windows PowerShell:**
 
 ```powershell
 .\gradlew.bat run
@@ -183,9 +194,9 @@ cd MazinStuff
 ./gradlew run
 ```
 
-### Run Tests
+### Run the tests
 
-**Windows:**
+**Windows PowerShell:**
 
 ```powershell
 .\gradlew.bat clean test
@@ -197,36 +208,42 @@ cd MazinStuff
 ./gradlew clean test
 ```
 
-### Build the Windows Distribution
+### Build the project
 
-The project uses Gradle and the Badass Runtime plugin to generate a custom Java runtime and package the application.
-
-To create the application image:
+**Windows PowerShell:**
 
 ```powershell
-.\gradlew.bat clean jpackageImage
+.\gradlew.bat build
 ```
 
-To generate the Windows installer:
+**Linux / macOS:**
 
-```powershell
-.\gradlew.bat jpackage
+```bash
+./gradlew build
 ```
 
-Building Windows installers requires a Windows development environment, JDK 21 and WiX Toolset.
+The Gradle Wrapper downloads and uses the Gradle version configured by the project.
 
-## Technology Stack
+### Windows installer development
+
+End-user installation and developer builds are separate processes.
+
+The official Windows installer should be distributed through GitHub Releases. Before generating a new installer locally, verify the current `build.gradle`, `packaging/` configuration and Windows packaging prerequisites. Older installer instructions targeting Java 21 should not be reused without checking them against the current Java 25 build.
+
+---
+
+## Technology stack
 
 | Technology | Purpose |
 |---|---|
-| Java 21 | Core application and algorithms |
-| JavaFX 21 | Desktop graphical interface |
-| Gradle | Build automation and dependency management |
-| Gson | JSON serialization support |
-| Java Preferences API | Persistent appearance preferences |
-| jpackage | Standalone application packaging |
+| Java 25 | Application logic and maze algorithms. |
+| JavaFX | Desktop interface and rendering. |
+| Gradle Wrapper | Build automation and dependency management. |
+| Gson | Maze file serialization. |
+| Java Preferences API | Persistent application appearance preferences. |
+| jpackage | Standalone application packaging where configured. |
 
-## Project Structure
+## Project structure
 
 ```text
 MazinStuff/
@@ -234,17 +251,21 @@ MazinStuff/
 │   ├── main/
 │   │   ├── java/
 │   │   │   └── com/greytimes/mazinstuff/
+│   │   │       ├── app/
 │   │   │       ├── controller/
+│   │   │       ├── document/
 │   │   │       ├── gameplay/
 │   │   │       ├── generator/
 │   │   │       ├── model/
-│   │   │       │   ├── configuration/
-│   │   │       │   ├── grid/
-│   │   │       │   └── topology/
 │   │   │       ├── solver/
-│   │   │       └── view/
+│   │   │       ├── view/
+│   │   │       └── workspace/
 │   │   └── resources/
 │   └── test/
+├── docs/
+│   ├── USER_GUIDE.md
+│   ├── SCREENSHOTS.md
+│   └── screenshots/
 ├── packaging/
 ├── gradle/
 ├── build.gradle
@@ -253,35 +274,33 @@ MazinStuff/
 └── gradlew.bat
 ```
 
-The project is organized into application, model, generation, solving and presentation components.
+The project separates maze generation, solving, gameplay, document state, workspace management and JavaFX presentation.
 
 ## Releases
 
-Download the latest version from:
+Published versions and their installation files are available from:
 
-**[MazinStuff – GitHub Releases](https://github.com/GreyTimes/MazinStuff/releases)**
+[GitHub Releases](https://github.com/GreyTimes/MazinStuff/releases)
 
-Current release: **v2.0.0**
-
-The current standalone distribution targets Windows x64.
+Release numbers and release notes should be updated when a new version is actually published. The redesigned workspace should not be assigned an unreleased version number in this README.
 
 ## Contributing
 
-Contributions, bug reports and feature suggestions are welcome!
+Contributions, bug reports and feature suggestions are welcome.
 
-1. Check existing issues before opening a new one.
+1. Check the existing [issue tracker](https://github.com/GreyTimes/MazinStuff/issues).
 2. Create a feature branch for your changes.
 3. Follow the existing project structure and coding conventions.
-4. Test your changes before submitting a pull request.
-5. Describe your changes clearly in the pull request.
-
-Please use the repository's issue tracker to report bugs or suggest improvements.
+4. Run the automated tests before submitting a pull request.
+5. Describe the changes and relevant testing in the pull request.
 
 ## License
 
-MazinStuff is distributed under the **MIT License**.
+MazinStuff is distributed under the MIT License.
 
-See the [LICENCE](LICENCE) file for the full license text.
+See [`LICENCE`](LICENCE) for the full license text.
+
+---
 
 <p align="center">
   Made with Java and JavaFX by <a href="https://github.com/GreyTimes">GreyTimes</a>.
