@@ -3,37 +3,29 @@ package com.greytimes.mazinstuff.view.shell;
 import javafx.geometry.Insets;
 import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
-
 import javafx.scene.Node;
 import javafx.scene.Scene;
-
 import javafx.scene.control.Button;
-import javafx.scene.control.Label;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.Tooltip;
-
+import javafx.scene.control.Label;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.Dragboard;
 import javafx.scene.input.DragEvent;
 import javafx.scene.input.TransferMode;
-
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
-
-import javafx.stage.Screen;
 import javafx.stage.Stage;
 import javafx.stage.StageStyle;
 import javafx.stage.WindowEvent;
-
-import javafx.geometry.Rectangle2D;
 
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -49,9 +41,6 @@ import java.util.Objects;
  * - SplitPane for adjustable docking regions.
  * - Dragboard for panel movement.
  * - Stage for floating windows.
- *
- * Each panel has an independent docking position, floating state,
- * collapsed state and ordering within its docking region.
  */
 public final class DockablePanelManager {
 
@@ -65,12 +54,6 @@ public final class DockablePanelManager {
     private static final double DEFAULT_LEFT_WIDTH = 320.0;
     private static final double DEFAULT_RIGHT_WIDTH = 300.0;
     private static final double DEFAULT_EDGE_HEIGHT = 190.0;
-
-    private static final double MIN_EDGE_PANEL_HEIGHT = 110.0;
-    private static final double MAX_EDGE_PANEL_HEIGHT = 260.0;
-
-    private static final double DEFAULT_FLOATING_WIDTH = 420.0;
-    private static final double DEFAULT_FLOATING_HEIGHT = 320.0;
 
     private final Stage owner;
     private final Node workspaceNode;
@@ -115,6 +98,8 @@ public final class DockablePanelManager {
     private double centerRightDivider = 0.72;
 
     private int nextOrder;
+
+    private WorkspacePreferences workspacePreferences;
 
     public DockablePanelManager(
             Stage owner,
@@ -161,6 +146,28 @@ public final class DockablePanelManager {
                     WindowEvent.WINDOW_HIDDEN,
                     event -> dispose()
             );
+
+            owner.sceneProperty().addListener((observable, oldScene, newScene) -> {
+                if (workspacePreferences != null) {
+                    workspacePreferences.dispose();
+                    workspacePreferences = null;
+                }
+                if (newScene != null) {
+                    workspacePreferences = new WorkspacePreferences(
+                            owner,
+                            newScene,
+                            this
+                    );
+                }
+            });
+
+            if (owner.getScene() != null) {
+                workspacePreferences = new WorkspacePreferences(
+                        owner,
+                        owner.getScene(),
+                        this
+                );
+            }
         }
     }
 
@@ -437,7 +444,6 @@ public final class DockablePanelManager {
         closeFloatingStage(panel);
 
         panel.position = position;
-        panel.lastDockPosition = position;
         panel.collapsed = false;
 
         panel.applyCollapsedState();
@@ -490,17 +496,11 @@ public final class DockablePanelManager {
         floatingStage.setMinHeight(180);
 
         floatingStage.setWidth(
-                Math.max(
-                        DEFAULT_FLOATING_WIDTH,
-                        panel.shell.prefWidth(-1)
-                )
+                Math.max(420, panel.shell.getPrefWidth())
         );
 
         floatingStage.setHeight(
-                Math.max(
-                        DEFAULT_FLOATING_HEIGHT,
-                        panel.shell.prefHeight(-1)
-                )
+                Math.max(320, panel.shell.getPrefHeight())
         );
 
         floatingStage.setScene(
@@ -532,50 +532,7 @@ public final class DockablePanelManager {
 
         floatingStage.show();
 
-        keepFloatingWindowOnScreen(floatingStage);
-
         return true;
-    }
-
-    private void keepFloatingWindowOnScreen(Stage stage) {
-
-        if (stage == null) {
-            return;
-        }
-
-        Rectangle2D screenBounds =
-                Screen.getPrimary().getVisualBounds();
-
-        double width = Math.min(
-                stage.getWidth(),
-                screenBounds.getWidth()
-        );
-
-        double height = Math.min(
-                stage.getHeight(),
-                screenBounds.getHeight()
-        );
-
-        double x = Math.max(
-                screenBounds.getMinX(),
-                Math.min(
-                        stage.getX(),
-                        screenBounds.getMaxX() - width
-                )
-        );
-
-        double y = Math.max(
-                screenBounds.getMinY(),
-                Math.min(
-                        stage.getY(),
-                        screenBounds.getMaxY() - height
-                )
-        );
-
-        stage.setWidth(width);
-        stage.setHeight(height);
-        stage.setX(x);
-        stage.setY(y);
     }
 
     // --------------------------------------------------
@@ -595,8 +552,6 @@ public final class DockablePanelManager {
 
         panel.applyCollapsedState();
 
-        refreshLayout();
-
         return true;
     }
 
@@ -611,15 +566,9 @@ public final class DockablePanelManager {
             return false;
         }
 
-        if (panel.collapsed == collapsed) {
-            return true;
-        }
-
         panel.collapsed = collapsed;
 
         panel.applyCollapsedState();
-
-        refreshLayout();
 
         return true;
     }
@@ -633,22 +582,26 @@ public final class DockablePanelManager {
                 && panel.floatingStage.isShowing();
     }
 
-    public boolean isCollapsed(String id) {
-
-        DockPanel panel = panels.get(id);
-
-        return panel != null && panel.collapsed;
+    public List<String> getPanelIds() {
+        return List.copyOf(panels.keySet());
     }
 
+    /** Returns the panel's last dock position, including while it is floating. */
     public DockPosition getDockPosition(String id) {
-
         DockPanel panel = panels.get(id);
-
         return panel == null ? null : panel.position;
     }
 
-    public List<String> getPanelIds() {
-        return List.copyOf(panels.keySet());
+    /** Returns whether the registered panel is currently collapsed. */
+    public boolean isCollapsed(String id) {
+        DockPanel panel = panels.get(id);
+        return panel != null && panel.collapsed;
+    }
+
+    /** Returns the panel's floating stage, or {@code null} when it is docked. */
+    public Stage getFloatingStage(String id) {
+        DockPanel panel = panels.get(id);
+        return panel == null ? null : panel.floatingStage;
     }
 
     // --------------------------------------------------
@@ -666,7 +619,6 @@ public final class DockablePanelManager {
             closeFloatingStage(panel);
 
             panel.position = panel.defaultPosition;
-            panel.lastDockPosition = panel.defaultPosition;
             panel.collapsed = false;
             panel.order = panel.defaultOrder;
 
@@ -847,6 +799,11 @@ public final class DockablePanelManager {
     /** Hides all floating stages during application shutdown. */
     public void dispose() {
 
+        if (workspacePreferences != null) {
+            workspacePreferences.dispose();
+            workspacePreferences = null;
+        }
+
         for (DockPanel panel : panels.values()) {
             closeFloatingStage(panel);
         }
@@ -863,79 +820,6 @@ public final class DockablePanelManager {
     }
 
     // --------------------------------------------------
-    // ADAPTIVE PANEL SIZING
-    // --------------------------------------------------
-
-    /**
-     * Calculates a preferred height for an individual panel docked
-     * at the top or bottom of the workspace.
-     *
-     * Edge regions use a horizontal SplitPane. Their height should be
-     * based on panel content rather than the old fixed 300-pixel height.
-     */
-    private double calculateEdgePanelHeight(DockPanel panel) {
-
-        double contentHeight;
-
-        if (panel.content instanceof Region region) {
-
-            contentHeight = region.prefHeight(-1);
-
-        } else {
-
-            contentHeight = panel.content.getLayoutBounds().getHeight();
-        }
-
-        if (!Double.isFinite(contentHeight)
-                || contentHeight <= 0) {
-
-            contentHeight = 90.0;
-        }
-
-        double titleHeight = panel.titleBar.prefHeight(-1);
-
-        if (!Double.isFinite(titleHeight)
-                || titleHeight <= 0) {
-
-            titleHeight = 34.0;
-        }
-
-        Insets contentPadding = panel.contentHost.getPadding();
-
-        double preferredHeight =
-                titleHeight
-                        + contentHeight
-                        + contentPadding.getTop()
-                        + contentPadding.getBottom();
-
-        return Math.max(
-                MIN_EDGE_PANEL_HEIGHT,
-                Math.min(
-                        MAX_EDGE_PANEL_HEIGHT,
-                        preferredHeight
-                )
-        );
-    }
-
-    /**
-     * Returns the largest preferred height of panels in an edge region.
-     */
-    private double preferredEdgeHeight(DockPosition position) {
-
-        return panels.values().stream()
-                .filter(panel ->
-                        panel.position == position
-                                && panel.floatingStage == null
-                )
-                .mapToDouble(panel -> panel.shell.prefHeight(-1))
-                .filter(height ->
-                        Double.isFinite(height) && height > 0
-                )
-                .max()
-                .orElse(DEFAULT_EDGE_HEIGHT);
-    }
-
-    // --------------------------------------------------
     // LAYOUT REFRESH
     // --------------------------------------------------
 
@@ -943,15 +827,6 @@ public final class DockablePanelManager {
 
         saveRegionDividerPositions();
         captureWorkspaceDividerPositions();
-
-        /*
-         * Recalculate preferred sizes before rebuilding the docking
-         * regions. Divider positions are captured first so resizing
-         * does not overwrite the user's current proportions.
-         */
-        for (DockPanel panel : panels.values()) {
-            panel.applyDockSizing();
-        }
 
         // Detach every docked panel before inserting it into a new region.
         // This is required when moving from a later region (for example RIGHT)
@@ -997,15 +872,6 @@ public final class DockablePanelManager {
                 region.setManaged(false);
             }
         }
-
-        // The edge regions adapt to their panel contents.
-        topRegion.setPrefHeight(
-                preferredEdgeHeight(DockPosition.TOP)
-        );
-
-        bottomRegion.setPrefHeight(
-                preferredEdgeHeight(DockPosition.BOTTOM)
-        );
 
         if (panels.values().stream().anyMatch(panel ->
                 panel.position == DockPosition.TOP
@@ -1265,8 +1131,6 @@ public final class DockablePanelManager {
 
         private final String id;
         private final String title;
-        private final Node content;
-
         private final DockPosition defaultPosition;
         private final int defaultOrder;
 
@@ -1299,11 +1163,6 @@ public final class DockablePanelManager {
 
             this.id = id;
             this.title = title;
-
-            this.content = Objects.requireNonNull(
-                    content,
-                    "Panel content cannot be null."
-            );
 
             this.defaultPosition = defaultPosition;
             this.lastDockPosition = defaultPosition;
@@ -1382,13 +1241,13 @@ public final class DockablePanelManager {
             contentHost.setPadding(new Insets(6));
             contentHost.setFillWidth(true);
 
-            if (this.content instanceof Region region) {
+            if (content instanceof Region region) {
 
                 region.setMaxWidth(Double.MAX_VALUE);
                 region.setMaxHeight(Double.MAX_VALUE);
             }
 
-            contentHost.getChildren().setAll(this.content);
+            contentHost.getChildren().setAll(content);
 
             VBox.setVgrow(
                     contentHost,
@@ -1402,8 +1261,7 @@ public final class DockablePanelManager {
 
             shell.setMinSize(150, 100);
             shell.setPrefWidth(320);
-            shell.setPrefHeight(Region.USE_COMPUTED_SIZE);
-            shell.setMaxHeight(Double.MAX_VALUE);
+            shell.setPrefHeight(300);
 
             shell.setStyle(
                     "-fx-background-color: -fx-control-inner-background; " +
@@ -1426,12 +1284,11 @@ public final class DockablePanelManager {
                 Dragboard dragboard =
                         titleBar.startDragAndDrop(TransferMode.MOVE);
 
-                ClipboardContent clipboardContent =
-                        new ClipboardContent();
+                ClipboardContent content = new ClipboardContent();
 
-                clipboardContent.putString(id);
+                content.putString(id);
 
-                dragboard.setContent(clipboardContent);
+                dragboard.setContent(content);
 
                 showDropZones();
 
@@ -1468,6 +1325,14 @@ public final class DockablePanelManager {
             contentHost.setVisible(!collapsed);
             contentHost.setManaged(!collapsed);
 
+            shell.setMinHeight(
+                    collapsed ? 36 : 100
+            );
+
+            shell.setPrefHeight(
+                    collapsed ? 40 : 300
+            );
+
             collapseButton.setText(
                     collapsed ? "+" : "−"
             );
@@ -1477,57 +1342,6 @@ public final class DockablePanelManager {
                             collapsed ? "Expand panel" : "Collapse panel"
                     )
             );
-
-            applyDockSizing();
-        }
-
-        /**
-         * Determines preferred dimensions according to the panel's
-         * current presentation.
-         */
-        private void applyDockSizing() {
-
-            shell.setMaxHeight(Double.MAX_VALUE);
-
-            if (floatingStage != null) {
-
-                shell.setMinHeight(100);
-                shell.setPrefHeight(Region.USE_COMPUTED_SIZE);
-                shell.setMaxHeight(Double.MAX_VALUE);
-
-                return;
-            }
-
-            if (collapsed) {
-
-                shell.setMinHeight(36);
-                shell.setPrefHeight(40);
-                shell.setMaxHeight(42);
-
-                return;
-            }
-
-            if (position == DockPosition.TOP
-                    || position == DockPosition.BOTTOM) {
-
-                double preferredHeight =
-                        calculateEdgePanelHeight(this);
-
-                shell.setMinHeight(
-                        Math.min(100.0, preferredHeight)
-                );
-
-                shell.setPrefHeight(preferredHeight);
-                shell.setMaxHeight(preferredHeight);
-
-                return;
-            }
-
-            // LEFT and RIGHT regions are vertically split.
-            // They should be allowed to fill their allocated height.
-            shell.setMinHeight(100);
-            shell.setPrefHeight(Region.USE_COMPUTED_SIZE);
-            shell.setMaxHeight(Double.MAX_VALUE);
         }
     }
 
@@ -1546,7 +1360,8 @@ public final class DockablePanelManager {
 
             this.position = position;
 
-            Label labelNode = new Label(label);
+            javafx.scene.control.Label labelNode =
+                    new javafx.scene.control.Label(label);
 
             labelNode.setStyle(
                     "-fx-text-fill: white; " +
