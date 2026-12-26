@@ -660,10 +660,6 @@ public final class MazeUIBuilder {
                 Double.MAX_VALUE
         );
 
-        benchmarkButton.setStyle(
-                "-fx-base: #00bcd4; -fx-font-weight: bold;"
-        );
-
         Label benchmarkInfo = createInfoIcon(
                 "Launches the benchmarking and analytics dashboard " +
                         "comparing generation and solving algorithms."
@@ -691,10 +687,6 @@ public final class MazeUIBuilder {
 
         themeCustomizerButton.setMaxWidth(
                 Double.MAX_VALUE
-        );
-
-        themeCustomizerButton.setStyle(
-                "-fx-base: #00acc1; -fx-font-weight: bold;"
         );
 
         Label customizerInfo = createInfoIcon(
@@ -736,9 +728,7 @@ public final class MazeUIBuilder {
                         "Path Length: -"
         );
 
-        statsLabel.setStyle(
-                "-fx-font-family: monospace; -fx-padding: 10;"
-        );
+        statsLabel.getStyleClass().add("app-metric-label");
 
         Label statsInfo = createInfoIcon(
                 "Live metrics for cells, dead ends, and solution path length."
@@ -890,27 +880,18 @@ public final class MazeUIBuilder {
         // SHARED COMMANDS
         // --------------------------------------------------
 
-        // These are separate toolbar controls.
-        // Do not reuse the sidebar buttons here.
-
-        ToggleButton toolbarSolveToggle =
-                new ToggleButton("Show Solution");
-
-        ToggleButton toolbarPlayModeToggle =
-                new ToggleButton("Playable Mode");
-
         MazeToolbarBuilder.Commands commands =
                 new MazeToolbarBuilder.Commands(
                         new Button("New Maze"),
-                        new Button("Open"),
+                        loadMazeButton,
                         new Button("Save"),
-                        new Button("Save As"),
-                        new Button("Generate"),
+                        saveMazeButton,
+                        generateButton,
                         new Button("Pause"),
                         new Button("Resume"),
                         new Button("Stop"),
-                        toolbarSolveToggle,
-                        toolbarPlayModeToggle,
+                        showSolutionToggle,
+                        playModeToggle,
                         new Button("Zoom In"),
                         new Button("Zoom Out"),
                         new Button("Fit")
@@ -923,16 +904,7 @@ public final class MazeUIBuilder {
         ToolBar mainToolbar =
                 MazeToolbarBuilder.create(commands);
 
-        // Connect toolbar toggles to the real sidebar controls.
-        connectToolbarToggle(
-                toolbarSolveToggle,
-                showSolutionToggle
-        );
-
-        connectToolbarToggle(
-                toolbarPlayModeToggle,
-                playModeToggle
-        );
+        mainToolbar.setId("main-toolbar");
 
         // --------------------------------------------------
         // TOOL PANEL CONTENT
@@ -1009,7 +981,7 @@ public final class MazeUIBuilder {
                 "statistics",
                 "Statistics",
                 statisticsPanelContent,
-                DockablePanelManager.DockPosition.BOTTOM
+                DockablePanelManager.DockPosition.LEFT
         );
 
         SplitPane workspaceSplit =
@@ -1137,6 +1109,14 @@ public final class MazeUIBuilder {
                         .toExternalForm()
         );
 
+        // The application theme styles JavaFX chrome independently from
+        // MazeThemeConfig, which continues to control the maze renderer.
+        ApplicationTheme.install(
+                scene,
+                themeToggle,
+                owner
+        );
+
         // --------------------------------------------------
         // EXPOSE CONTROLS
         // --------------------------------------------------
@@ -1241,33 +1221,6 @@ public final class MazeUIBuilder {
         section.setCollapsible(true);
 
         return section;
-    }
-
-    private static void connectToolbarToggle(
-            ToggleButton toolbarToggle,
-            ToggleButton sidebarToggle
-    ) {
-        toolbarToggle.setSelected(sidebarToggle.isSelected());
-
-        toolbarToggle.disableProperty().bind(
-                sidebarToggle.disableProperty()
-        );
-
-        /*
-         * Toolbar clicks delegate to the actual sidebar control.
-         * Its existing action handler remains responsible for the
-         * application's gameplay or solution behavior.
-         */
-        toolbarToggle.setOnAction(event -> sidebarToggle.fire());
-
-        /*
-         * Changes made by controllers or the sidebar are reflected
-         * by the toolbar toggle.
-         */
-        sidebarToggle.selectedProperty().addListener(
-                (observable, oldValue, newValue) ->
-                        toolbarToggle.setSelected(newValue)
-        );
     }
 
     // --------------------------------------------------
@@ -1576,12 +1529,7 @@ public final class MazeUIBuilder {
 
         Label infoLabel = new Label("ℹ");
 
-        infoLabel.setStyle(
-                "-fx-text-fill: #00bcd4; " +
-                        "-fx-font-weight: bold; " +
-                        "-fx-cursor: hand; " +
-                        "-fx-padding: 0 0 0 4;"
-        );
+        infoLabel.getStyleClass().add("app-info-icon");
 
         Tooltip tooltip = new Tooltip(
                 tooltipText

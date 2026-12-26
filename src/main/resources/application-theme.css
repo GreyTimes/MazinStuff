@@ -1,0 +1,911 @@
+/*
+ * MazinStuff application theme.
+ *
+ * Scope: sidebar, document workspace, dock panels, dialogs and status area.
+ * The existing top MenuBar and main toolbar are intentionally not styled here.
+ * MazeCanvas colors remain controlled by MazeThemeConfig and the existing
+ * /style.css resource.
+ */
+
+/* -------------------------------------------------------------------------
+   DARK THEME - NEUTRAL GRAPHITE
+   ------------------------------------------------------------------------- */
+
+.app-theme-dark #tool-sidebar-content,
+.app-theme-dark #dock-workspace-root,
+.app-theme-dark #dock-panel-toolbox,
+.app-theme-dark #dock-panel-statistics,
+.app-theme-dark #maze-workspace,
+.app-theme-dark #workspace-pane,
+.app-theme-dark #workspace-document-tabs {
+    -fx-font-family: "Inter", "Segoe UI", "Noto Sans", "DejaVu Sans", sans-serif;
+    -fx-font-size: 13px;
+    -fx-base: #2b3036;
+    -fx-background: #24282d;
+    -fx-control-inner-background: #292e34;
+    -fx-control-inner-background-alt: #30363d;
+    -fx-text-base-color: #e2e4e7;
+    -fx-text-background-color: #e2e4e7;
+    -fx-accent: #858c94;
+    -fx-focus-color: #858c94;
+    -fx-faint-focus-color: rgba(133, 140, 148, 0.12);
+    -fx-box-border: #41474e;
+    -fx-background-color: #24282d;
+}
+
+.app-theme-dark #tool-sidebar-content,
+.app-theme-dark #dock-workspace-root,
+.app-theme-dark #dock-panel-toolbox,
+.app-theme-dark #dock-panel-statistics {
+    -fx-border-color: #3a4047;
+}
+
+.app-theme-dark #maze-workspace,
+.app-theme-dark #workspace-pane,
+.app-theme-dark #workspace-document-tabs {
+    -fx-background-color: #202429;
+    -fx-border-color: #42484f;
+}
+
+.app-theme-dark #tool-sidebar-content .label,
+.app-theme-dark #dock-workspace-root .label,
+.app-theme-dark #dock-panel-toolbox .label,
+.app-theme-dark #dock-panel-statistics .label,
+.app-theme-dark #status-bar .label {
+    -fx-text-fill: #d9dde1;
+}
+
+.app-theme-dark #tool-sidebar-content .app-info-icon {
+    -fx-text-fill: #aeb4bb;
+    -fx-font-weight: bold;
+    -fx-cursor: hand;
+    -fx-padding: 0 0 0 4px;
+}
+
+.app-theme-dark #tool-sidebar-content .app-metric-label {
+    -fx-font-family: monospace;
+    -fx-font-size: 12px;
+    -fx-text-fill: #d9dde1;
+    -fx-padding: 10px;
+}
+
+/* -------------------------------------------------------------------------
+   LIGHT THEME - NEUTRAL LIGHT GREY
+   ------------------------------------------------------------------------- */
+
+.app-theme-light #tool-sidebar-content,
+.app-theme-light #dock-workspace-root,
+.app-theme-light #dock-panel-toolbox,
+.app-theme-light #dock-panel-statistics,
+.app-theme-light #maze-workspace,
+.app-theme-light #workspace-pane,
+.app-theme-light #workspace-document-tabs {
+    -fx-font-family: "Inter", "Segoe UI", "Noto Sans", "DejaVu Sans", sans-serif;
+    -fx-font-size: 13px;
+    -fx-base: #f0f1f2;
+    -fx-background: #f6f6f5;
+    -fx-control-inner-background: #ffffff;
+    -fx-control-inner-background-alt: #f0f1f2;
+    -fx-text-base-color: #292d31;
+    -fx-text-background-color: #292d31;
+    -fx-accent: #737a82;
+    -fx-focus-color: #737a82;
+    -fx-faint-focus-color: rgba(115, 122, 130, 0.10);
+    -fx-box-border: #d3d6d9;
+    -fx-background-color: #f6f6f5;
+}
+
+.app-theme-light #tool-sidebar-content,
+.app-theme-light #dock-workspace-root,
+.app-theme-light #dock-panel-toolbox,
+.app-theme-light #dock-panel-statistics {
+    -fx-border-color: #d3d6d9;
+}
+
+.app-theme-light #maze-workspace,
+.app-theme-light #workspace-pane,
+.app-theme-light #workspace-document-tabs {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #d3d6d9;
+}
+
+.app-theme-light #tool-sidebar-content .label,
+.app-theme-light #dock-workspace-root .label,
+.app-theme-light #dock-panel-toolbox .label,
+.app-theme-light #dock-panel-statistics .label,
+.app-theme-light #status-bar .label {
+    -fx-text-fill: #30353a;
+}
+
+.app-theme-light #tool-sidebar-content .app-info-icon {
+    -fx-text-fill: #626970;
+    -fx-font-weight: bold;
+    -fx-cursor: hand;
+    -fx-padding: 0 0 0 4px;
+}
+
+.app-theme-light #tool-sidebar-content .app-metric-label {
+    -fx-font-family: monospace;
+    -fx-font-size: 12px;
+    -fx-text-fill: #343a40;
+    -fx-padding: 10px;
+}
+
+/* -------------------------------------------------------------------------
+   BUTTONS - SIDEBAR, WORKSPACE AND DOCK PANELS ONLY
+   ------------------------------------------------------------------------- */
+
+.app-theme-dark #tool-sidebar-content .button,
+.app-theme-dark #tool-sidebar-content .toggle-button,
+.app-theme-dark #tool-sidebar-content .menu-button,
+.app-theme-dark #dock-workspace-root .button,
+.app-theme-dark #dock-workspace-root .toggle-button,
+.app-theme-dark #dock-workspace-root .menu-button,
+.app-theme-dark.dialog-pane .button,
+.app-theme-dark .dialog-pane .button {
+    -fx-background-color: #343a40;
+    -fx-text-fill: #e2e4e7;
+    -fx-background-radius: 4px;
+    -fx-border-color: #484f57;
+    -fx-border-radius: 4px;
+    -fx-border-width: 1px;
+    -fx-padding: 6px 9px;
+    -fx-font-size: 12.5px;
+}
+
+.app-theme-light #tool-sidebar-content .button,
+.app-theme-light #tool-sidebar-content .toggle-button,
+.app-theme-light #tool-sidebar-content .menu-button,
+.app-theme-light #dock-workspace-root .button,
+.app-theme-light #dock-workspace-root .toggle-button,
+.app-theme-light #dock-workspace-root .menu-button,
+.app-theme-light.dialog-pane .button,
+.app-theme-light .dialog-pane .button {
+    -fx-background-color: #ffffff;
+    -fx-text-fill: #30353a;
+    -fx-background-radius: 4px;
+    -fx-border-color: #cbd0d5;
+    -fx-border-radius: 4px;
+    -fx-border-width: 1px;
+    -fx-padding: 6px 9px;
+    -fx-font-size: 12.5px;
+}
+
+.app-theme-dark #tool-sidebar-content .button:hover,
+.app-theme-dark #tool-sidebar-content .toggle-button:hover,
+.app-theme-dark #tool-sidebar-content .menu-button:hover,
+.app-theme-dark #dock-workspace-root .button:hover,
+.app-theme-dark #dock-workspace-root .toggle-button:hover,
+.app-theme-dark #dock-workspace-root .menu-button:hover,
+.app-theme-dark.dialog-pane .button:hover,
+.app-theme-dark .dialog-pane .button:hover {
+    -fx-background-color: #3d444b;
+    -fx-border-color: #626a73;
+}
+
+.app-theme-light #tool-sidebar-content .button:hover,
+.app-theme-light #tool-sidebar-content .toggle-button:hover,
+.app-theme-light #tool-sidebar-content .menu-button:hover,
+.app-theme-light #dock-workspace-root .button:hover,
+.app-theme-light #dock-workspace-root .toggle-button:hover,
+.app-theme-light #dock-workspace-root .menu-button:hover,
+.app-theme-light.dialog-pane .button:hover,
+.app-theme-light .dialog-pane .button:hover {
+    -fx-background-color: #eceeef;
+    -fx-border-color: #aeb4ba;
+}
+
+.app-theme-dark #tool-sidebar-content .button:pressed,
+.app-theme-dark #tool-sidebar-content .toggle-button:pressed,
+.app-theme-dark #dock-workspace-root .button:pressed,
+.app-theme-dark #dock-workspace-root .toggle-button:pressed {
+    -fx-background-color: #292e33;
+}
+
+.app-theme-light #tool-sidebar-content .button:pressed,
+.app-theme-light #tool-sidebar-content .toggle-button:pressed,
+.app-theme-light #dock-workspace-root .button:pressed,
+.app-theme-light #dock-workspace-root .toggle-button:pressed {
+    -fx-background-color: #e1e3e5;
+}
+
+.app-theme-dark #tool-sidebar-content .toggle-button:selected,
+.app-theme-dark #dock-workspace-root .toggle-button:selected {
+    -fx-background-color: #454c54;
+    -fx-border-color: #737a82;
+    -fx-text-fill: #ffffff;
+}
+
+.app-theme-light #tool-sidebar-content .toggle-button:selected,
+.app-theme-light #dock-workspace-root .toggle-button:selected {
+    -fx-background-color: #e2e4e6;
+    -fx-border-color: #a0a6ad;
+    -fx-text-fill: #252a2f;
+}
+
+.app-theme-dark #tool-sidebar-content .button:focused,
+.app-theme-dark #tool-sidebar-content .toggle-button:focused,
+.app-theme-dark #dock-workspace-root .button:focused,
+.app-theme-dark #dock-workspace-root .toggle-button:focused,
+.app-theme-light #tool-sidebar-content .button:focused,
+.app-theme-light #tool-sidebar-content .toggle-button:focused,
+.app-theme-light #dock-workspace-root .button:focused,
+.app-theme-light #dock-workspace-root .toggle-button:focused {
+    -fx-border-color: #858c94;
+    -fx-effect: none;
+}
+
+.app-theme-dark #tool-sidebar-content .button:disabled,
+.app-theme-dark #tool-sidebar-content .toggle-button:disabled,
+.app-theme-dark #dock-workspace-root .button:disabled,
+.app-theme-dark #dock-workspace-root .toggle-button:disabled,
+.app-theme-light #tool-sidebar-content .button:disabled,
+.app-theme-light #tool-sidebar-content .toggle-button:disabled,
+.app-theme-light #dock-workspace-root .button:disabled,
+.app-theme-light #dock-workspace-root .toggle-button:disabled {
+    -fx-opacity: 0.45;
+}
+
+/* Generate remains the primary action, but uses graphite rather than blue. */
+.app-theme-dark #tool-sidebar-content .app-primary-action {
+    -fx-background-color: #4a5057;
+    -fx-border-color: #626971;
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+}
+
+.app-theme-light #tool-sidebar-content .app-primary-action {
+    -fx-background-color: #454b52;
+    -fx-border-color: #454b52;
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+}
+
+.app-theme-dark #tool-sidebar-content .app-primary-action:hover,
+.app-theme-light #tool-sidebar-content .app-primary-action:hover {
+    -fx-background-color: #5a6169;
+}
+
+.app-theme-dark #tool-sidebar-content .app-primary-action:disabled,
+.app-theme-light #tool-sidebar-content .app-primary-action:disabled {
+    -fx-opacity: 0.45;
+}
+
+/* Vector icons inherit the neutral foreground of their controls. */
+.app-theme-dark #tool-sidebar-content .app-icon-graphic,
+.app-theme-dark #dock-workspace-root .app-icon-graphic,
+.app-theme-dark.dialog-pane .app-icon-graphic,
+.app-theme-dark .dialog-pane .app-icon-graphic {
+    -fx-fill: #e2e4e7;
+    -fx-stroke: #e2e4e7;
+}
+
+.app-theme-light #tool-sidebar-content .app-icon-graphic,
+.app-theme-light #dock-workspace-root .app-icon-graphic,
+.app-theme-light.dialog-pane .app-icon-graphic,
+.app-theme-light .dialog-pane .app-icon-graphic {
+    -fx-fill: #30353a;
+    -fx-stroke: #30353a;
+}
+
+.app-theme-dark #tool-sidebar-content .app-primary-action .app-icon-graphic,
+.app-theme-light #tool-sidebar-content .app-primary-action .app-icon-graphic {
+    -fx-fill: #ffffff;
+    -fx-stroke: #ffffff;
+}
+
+/* -------------------------------------------------------------------------
+   INPUTS AND CHOICE CONTROLS
+   ------------------------------------------------------------------------- */
+
+.app-theme-dark #tool-sidebar-content .text-field,
+.app-theme-dark #tool-sidebar-content .text-area,
+.app-theme-dark #tool-sidebar-content .combo-box-base,
+.app-theme-dark #tool-sidebar-content .choice-box,
+.app-theme-dark #tool-sidebar-content .spinner,
+.app-theme-dark #tool-sidebar-content .date-picker,
+.app-theme-dark #dock-workspace-root .text-field,
+.app-theme-dark #dock-workspace-root .text-area,
+.app-theme-dark #dock-workspace-root .combo-box-base,
+.app-theme-dark #dock-workspace-root .choice-box,
+.app-theme-dark #dock-workspace-root .spinner,
+.app-theme-dark #dock-workspace-root .date-picker {
+    -fx-background-color: #292e34;
+    -fx-control-inner-background: #292e34;
+    -fx-text-fill: #e2e4e7;
+    -fx-prompt-text-fill: #969da5;
+    -fx-background-radius: 4px;
+    -fx-border-color: #484f57;
+    -fx-border-radius: 4px;
+    -fx-border-width: 1px;
+    -fx-padding: 5px 7px;
+}
+
+.app-theme-light #tool-sidebar-content .text-field,
+.app-theme-light #tool-sidebar-content .text-area,
+.app-theme-light #tool-sidebar-content .combo-box-base,
+.app-theme-light #tool-sidebar-content .choice-box,
+.app-theme-light #tool-sidebar-content .spinner,
+.app-theme-light #tool-sidebar-content .date-picker,
+.app-theme-light #dock-workspace-root .text-field,
+.app-theme-light #dock-workspace-root .text-area,
+.app-theme-light #dock-workspace-root .combo-box-base,
+.app-theme-light #dock-workspace-root .choice-box,
+.app-theme-light #dock-workspace-root .spinner,
+.app-theme-light #dock-workspace-root .date-picker {
+    -fx-background-color: #ffffff;
+    -fx-control-inner-background: #ffffff;
+    -fx-text-fill: #30353a;
+    -fx-prompt-text-fill: #777f87;
+    -fx-background-radius: 4px;
+    -fx-border-color: #cbd0d5;
+    -fx-border-radius: 4px;
+    -fx-border-width: 1px;
+    -fx-padding: 5px 7px;
+}
+
+.app-theme-dark #tool-sidebar-content .text-field:focused,
+.app-theme-dark #tool-sidebar-content .text-area:focused,
+.app-theme-dark #tool-sidebar-content .combo-box-base:focused,
+.app-theme-dark #tool-sidebar-content .choice-box:focused,
+.app-theme-dark #dock-workspace-root .text-field:focused,
+.app-theme-dark #dock-workspace-root .text-area:focused,
+.app-theme-dark #dock-workspace-root .combo-box-base:focused,
+.app-theme-dark #dock-workspace-root .choice-box:focused,
+.app-theme-light #tool-sidebar-content .text-field:focused,
+.app-theme-light #tool-sidebar-content .text-area:focused,
+.app-theme-light #tool-sidebar-content .combo-box-base:focused,
+.app-theme-light #tool-sidebar-content .choice-box:focused,
+.app-theme-light #dock-workspace-root .text-field:focused,
+.app-theme-light #dock-workspace-root .text-area:focused,
+.app-theme-light #dock-workspace-root .combo-box-base:focused,
+.app-theme-light #dock-workspace-root .choice-box:focused {
+    -fx-border-color: #858c94;
+    -fx-effect: none;
+}
+
+.app-theme-dark #tool-sidebar-content .combo-box .list-cell,
+.app-theme-dark #tool-sidebar-content .choice-box .label,
+.app-theme-dark #dock-workspace-root .combo-box .list-cell,
+.app-theme-dark #dock-workspace-root .choice-box .label {
+    -fx-text-fill: #e2e4e7;
+}
+
+.app-theme-light #tool-sidebar-content .combo-box .list-cell,
+.app-theme-light #tool-sidebar-content .choice-box .label,
+.app-theme-light #dock-workspace-root .combo-box .list-cell,
+.app-theme-light #dock-workspace-root .choice-box .label {
+    -fx-text-fill: #30353a;
+}
+
+.app-theme-dark .combo-box-popup .list-view {
+    -fx-background-color: #292e34;
+    -fx-border-color: #484f57;
+}
+
+.app-theme-light .combo-box-popup .list-view {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #cbd0d5;
+}
+
+.app-theme-dark .combo-box-popup .list-cell {
+    -fx-text-fill: #e2e4e7;
+}
+
+.app-theme-light .combo-box-popup .list-cell {
+    -fx-text-fill: #30353a;
+}
+
+.app-theme-dark .combo-box-popup .list-cell:filled:selected,
+.app-theme-dark .combo-box-popup .list-cell:filled:hover {
+    -fx-background-color: #41474e;
+}
+
+.app-theme-light .combo-box-popup .list-cell:filled:selected,
+.app-theme-light .combo-box-popup .list-cell:filled:hover {
+    -fx-background-color: #e6e8ea;
+}
+
+.app-theme-dark #tool-sidebar-content .text-area .content,
+.app-theme-dark #dock-workspace-root .text-area .content {
+    -fx-background-color: #292e34;
+}
+
+.app-theme-light #tool-sidebar-content .text-area .content,
+.app-theme-light #dock-workspace-root .text-area .content {
+    -fx-background-color: #ffffff;
+}
+
+/* -------------------------------------------------------------------------
+   CHECKBOXES, RADIO BUTTONS AND SLIDERS
+   ------------------------------------------------------------------------- */
+
+.app-theme-dark #tool-sidebar-content .check-box,
+.app-theme-dark #tool-sidebar-content .radio-button,
+.app-theme-dark #dock-workspace-root .check-box,
+.app-theme-dark #dock-workspace-root .radio-button {
+    -fx-text-fill: #d9dde1;
+}
+
+.app-theme-light #tool-sidebar-content .check-box,
+.app-theme-light #tool-sidebar-content .radio-button,
+.app-theme-light #dock-workspace-root .check-box,
+.app-theme-light #dock-workspace-root .radio-button {
+    -fx-text-fill: #30353a;
+}
+
+.app-theme-dark #tool-sidebar-content .check-box .box,
+.app-theme-dark #tool-sidebar-content .radio-button .radio,
+.app-theme-dark #dock-workspace-root .check-box .box,
+.app-theme-dark #dock-workspace-root .radio-button .radio {
+    -fx-background-color: #292e34;
+    -fx-border-color: #747b83;
+}
+
+.app-theme-light #tool-sidebar-content .check-box .box,
+.app-theme-light #tool-sidebar-content .radio-button .radio,
+.app-theme-light #dock-workspace-root .check-box .box,
+.app-theme-light #dock-workspace-root .radio-button .radio {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #8c939a;
+}
+
+.app-theme-dark #tool-sidebar-content .slider .track,
+.app-theme-dark #dock-workspace-root .slider .track {
+    -fx-background-color: #555c64;
+    -fx-background-radius: 3px;
+}
+
+.app-theme-light #tool-sidebar-content .slider .track,
+.app-theme-light #dock-workspace-root .slider .track {
+    -fx-background-color: #c7cbd0;
+    -fx-background-radius: 3px;
+}
+
+.app-theme-dark #tool-sidebar-content .slider .thumb,
+.app-theme-dark #dock-workspace-root .slider .thumb {
+    -fx-background-color: #a0a6ad;
+}
+
+.app-theme-light #tool-sidebar-content .slider .thumb,
+.app-theme-light #dock-workspace-root .slider .thumb {
+    -fx-background-color: #777f87;
+}
+
+/* -------------------------------------------------------------------------
+   SIDEBAR SECTIONS
+   ------------------------------------------------------------------------- */
+
+.app-theme-dark #tool-sidebar-content .titled-pane,
+.app-theme-dark #tool-sidebar-content .accordion {
+    -fx-text-fill: #d9dde1;
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+}
+
+.app-theme-light #tool-sidebar-content .titled-pane,
+.app-theme-light #tool-sidebar-content .accordion {
+    -fx-text-fill: #30353a;
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+}
+
+.app-theme-dark #tool-sidebar-content .titled-pane > .title {
+    -fx-background-color: #2b3036;
+    -fx-background-radius: 3px;
+    -fx-border-color: transparent;
+    -fx-padding: 8px 10px;
+}
+
+.app-theme-light #tool-sidebar-content .titled-pane > .title {
+    -fx-background-color: #eceeef;
+    -fx-background-radius: 3px;
+    -fx-border-color: transparent;
+    -fx-padding: 8px 10px;
+}
+
+.app-theme-dark #tool-sidebar-content .titled-pane > .title:hover {
+    -fx-background-color: #353b42;
+}
+
+.app-theme-light #tool-sidebar-content .titled-pane > .title:hover {
+    -fx-background-color: #e3e6e8;
+}
+
+.app-theme-dark #tool-sidebar-content .titled-pane:expanded > .title {
+    -fx-background-color: #363c43;
+    -fx-border-color: #858c94;
+    -fx-border-width: 0 0 0 2px;
+    -fx-border-radius: 2px;
+}
+
+.app-theme-light #tool-sidebar-content .titled-pane:expanded > .title {
+    -fx-background-color: #e3e5e7;
+    -fx-border-color: #8c939a;
+    -fx-border-width: 0 0 0 2px;
+    -fx-border-radius: 2px;
+}
+
+.app-theme-dark #tool-sidebar-content .titled-pane:expanded > .title .text {
+    -fx-fill: #f0f1f2;
+    -fx-font-weight: bold;
+}
+
+.app-theme-light #tool-sidebar-content .titled-pane:expanded > .title .text {
+    -fx-fill: #262b30;
+    -fx-font-weight: bold;
+}
+
+.app-theme-dark #tool-sidebar-content .titled-pane > .content {
+    -fx-background-color: #252a2f;
+    -fx-border-color: #3a4047;
+    -fx-border-width: 1px 0 0 0;
+}
+
+.app-theme-light #tool-sidebar-content .titled-pane > .content {
+    -fx-background-color: #f7f7f6;
+    -fx-border-color: #d9dcdf;
+    -fx-border-width: 1px 0 0 0;
+}
+
+/* -------------------------------------------------------------------------
+   DOCUMENT TABS AND WORKSPACE DIVIDERS
+   ------------------------------------------------------------------------- */
+
+.app-theme-dark #dock-workspace-root .tab-pane {
+    -fx-background-color: #202429;
+}
+
+.app-theme-light #dock-workspace-root .tab-pane {
+    -fx-background-color: #ffffff;
+}
+
+.app-theme-dark #dock-workspace-root .tab-pane .tab-header-area {
+    -fx-background-color: #252a2f;
+}
+
+.app-theme-light #dock-workspace-root .tab-pane .tab-header-area {
+    -fx-background-color: #f0f1f2;
+}
+
+.app-theme-dark #dock-workspace-root .tab-pane .tab {
+    -fx-background-color: #2a2f35;
+    -fx-background-radius: 3px 3px 0 0;
+    -fx-border-color: #41474e;
+    -fx-border-width: 1px 1px 0 1px;
+    -fx-padding: 6px 10px;
+}
+
+.app-theme-light #dock-workspace-root .tab-pane .tab {
+    -fx-background-color: #e9ebed;
+    -fx-background-radius: 3px 3px 0 0;
+    -fx-border-color: #d1d5d9;
+    -fx-border-width: 1px 1px 0 1px;
+    -fx-padding: 6px 10px;
+}
+
+.app-theme-dark #dock-workspace-root .tab-pane .tab:selected {
+    -fx-background-color: #373d44;
+    -fx-border-color: #747b83;
+}
+
+.app-theme-light #dock-workspace-root .tab-pane .tab:selected {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #aeb4ba;
+}
+
+.app-theme-dark #dock-workspace-root .tab-pane .tab .tab-label {
+    -fx-text-fill: #cbd0d5;
+}
+
+.app-theme-light #dock-workspace-root .tab-pane .tab .tab-label {
+    -fx-text-fill: #555c64;
+}
+
+.app-theme-dark #dock-workspace-root .tab-pane .tab:selected .tab-label {
+    -fx-text-fill: #f0f1f2;
+    -fx-font-weight: bold;
+}
+
+.app-theme-light #dock-workspace-root .tab-pane .tab:selected .tab-label {
+    -fx-text-fill: #262b30;
+    -fx-font-weight: bold;
+}
+
+.app-theme-dark #dock-workspace-root .split-pane-divider,
+.app-theme-dark #workspace-split-pane .split-pane-divider,
+.app-theme-dark #document-workspace-split-pane .split-pane-divider {
+    -fx-background-color: #3a4047;
+    -fx-padding: 0 2px 0 2px;
+}
+
+.app-theme-light #dock-workspace-root .split-pane-divider,
+.app-theme-light #workspace-split-pane .split-pane-divider,
+.app-theme-light #document-workspace-split-pane .split-pane-divider {
+    -fx-background-color: #d3d6d9;
+    -fx-padding: 0 2px 0 2px;
+}
+
+/* Keep focused workspace outlines visible without a saturated accent color. */
+.app-theme-dark #dock-workspace-root .tab-pane:focused,
+.app-theme-dark #dock-workspace-root .split-pane:focused,
+.app-theme-dark #workspace-pane:focused {
+    -fx-focus-color: #858c94;
+    -fx-faint-focus-color: transparent;
+}
+
+.app-theme-light #dock-workspace-root .tab-pane:focused,
+.app-theme-light #dock-workspace-root .split-pane:focused,
+.app-theme-light #workspace-pane:focused {
+    -fx-focus-color: #858c94;
+    -fx-faint-focus-color: transparent;
+}
+
+/* -------------------------------------------------------------------------
+   STATUS AREA, SCROLLBARS, TOOLTIP AND PROGRESS
+   ------------------------------------------------------------------------- */
+
+.app-theme-dark #status-bar {
+    -fx-background-color: #202429;
+    -fx-border-color: #3a4047 transparent transparent transparent;
+    -fx-border-width: 1px 0 0 0;
+}
+
+.app-theme-light #status-bar {
+    -fx-background-color: #f7f7f6;
+    -fx-border-color: #d3d6d9 transparent transparent transparent;
+    -fx-border-width: 1px 0 0 0;
+}
+
+.app-theme-dark #status-bar .label {
+    -fx-text-fill: #aeb4bb;
+    -fx-font-size: 11.5px;
+}
+
+.app-theme-light #status-bar .label {
+    -fx-text-fill: #666d75;
+    -fx-font-size: 11.5px;
+}
+
+.app-theme-dark #tool-sidebar-content .scroll-pane,
+.app-theme-dark #tool-sidebar-content .scroll-pane > .viewport,
+.app-theme-dark #dock-workspace-root .scroll-pane,
+.app-theme-dark #dock-workspace-root .scroll-pane > .viewport {
+    -fx-background-color: #252a2f;
+}
+
+.app-theme-light #tool-sidebar-content .scroll-pane,
+.app-theme-light #tool-sidebar-content .scroll-pane > .viewport,
+.app-theme-light #dock-workspace-root .scroll-pane,
+.app-theme-light #dock-workspace-root .scroll-pane > .viewport {
+    -fx-background-color: #f7f7f6;
+}
+
+.app-theme-dark #tool-sidebar-content .scroll-bar,
+.app-theme-dark #dock-workspace-root .scroll-bar {
+    -fx-background-color: #252a2f;
+}
+
+.app-theme-light #tool-sidebar-content .scroll-bar,
+.app-theme-light #dock-workspace-root .scroll-bar {
+    -fx-background-color: #f0f1f2;
+}
+
+.app-theme-dark #tool-sidebar-content .scroll-bar .thumb,
+.app-theme-dark #dock-workspace-root .scroll-bar .thumb {
+    -fx-background-color: #626a72;
+    -fx-background-radius: 4px;
+}
+
+.app-theme-light #tool-sidebar-content .scroll-bar .thumb,
+.app-theme-light #dock-workspace-root .scroll-bar .thumb {
+    -fx-background-color: #b8bec4;
+    -fx-background-radius: 4px;
+}
+
+.app-theme-dark.tooltip,
+.app-theme-dark .tooltip {
+    -fx-background-color: #343a40;
+    -fx-text-fill: #f0f1f2;
+    -fx-background-radius: 3px;
+    -fx-border-color: #555c64;
+    -fx-border-radius: 3px;
+    -fx-padding: 6px 8px;
+}
+
+.app-theme-light.tooltip,
+.app-theme-light .tooltip {
+    -fx-background-color: #30353a;
+    -fx-text-fill: #ffffff;
+    -fx-background-radius: 3px;
+    -fx-border-color: #30353a;
+    -fx-border-radius: 3px;
+    -fx-padding: 6px 8px;
+}
+
+.app-theme-dark #tool-sidebar-content .progress-bar .track,
+.app-theme-dark #dock-workspace-root .progress-bar .track {
+    -fx-background-color: #41474e;
+}
+
+.app-theme-dark #tool-sidebar-content .progress-bar .bar,
+.app-theme-dark #dock-workspace-root .progress-bar .bar {
+    -fx-background-color: #939aa2;
+}
+
+.app-theme-light #tool-sidebar-content .progress-bar .track,
+.app-theme-light #dock-workspace-root .progress-bar .track {
+    -fx-background-color: #d9dcdf;
+}
+
+.app-theme-light #tool-sidebar-content .progress-bar .bar,
+.app-theme-light #dock-workspace-root .progress-bar .bar {
+    -fx-background-color: #747c84;
+}
+
+.app-theme-dark #tool-sidebar-content .separator .line,
+.app-theme-dark #dock-workspace-root .separator .line {
+    -fx-border-color: #41474e;
+}
+
+.app-theme-light #tool-sidebar-content .separator .line,
+.app-theme-light #dock-workspace-root .separator .line {
+    -fx-border-color: #d3d6d9;
+}
+
+/* Dialog surfaces are themed without touching the application menu or toolbar. */
+.app-theme-dark.dialog-pane,
+.app-theme-dark .dialog-pane {
+    -fx-background-color: #252a2f;
+    -fx-border-color: #41474e;
+}
+
+.app-theme-light.dialog-pane,
+.app-theme-light .dialog-pane {
+    -fx-background-color: #f7f7f6;
+    -fx-border-color: #d3d6d9;
+}
+
+.app-theme-dark .dialog-pane .header-panel {
+    -fx-background-color: #2b3036;
+}
+
+.app-theme-light .dialog-pane .header-panel {
+    -fx-background-color: #eceeef;
+}
+
+/* -------------------------------------------------------------------------
+   FLOATING DOCK PANELS
+   ------------------------------------------------------------------------- */
+
+.app-theme-dark#dock-panel-toolbox,
+.app-theme-dark#dock-panel-statistics {
+    -fx-base: #2b3036;
+    -fx-background: #24282d;
+    -fx-control-inner-background: #292e34;
+    -fx-control-inner-background-alt: #30363d;
+    -fx-text-base-color: #e2e4e7;
+    -fx-text-background-color: #e2e4e7;
+    -fx-accent: #858c94;
+    -fx-focus-color: #858c94;
+    -fx-faint-focus-color: rgba(133, 140, 148, 0.12);
+    -fx-box-border: #41474e;
+    -fx-background-color: #24282d;
+    -fx-border-color: #3a4047;
+    -fx-font-family: "Inter", "Segoe UI", "Noto Sans", "DejaVu Sans", sans-serif;
+    -fx-font-size: 13px;
+}
+
+.app-theme-light#dock-panel-toolbox,
+.app-theme-light#dock-panel-statistics {
+    -fx-base: #f0f1f2;
+    -fx-background: #f6f6f5;
+    -fx-control-inner-background: #ffffff;
+    -fx-control-inner-background-alt: #f0f1f2;
+    -fx-text-base-color: #292d31;
+    -fx-text-background-color: #292d31;
+    -fx-accent: #737a82;
+    -fx-focus-color: #737a82;
+    -fx-faint-focus-color: rgba(115, 122, 130, 0.10);
+    -fx-box-border: #d3d6d9;
+    -fx-background-color: #f6f6f5;
+    -fx-border-color: #d3d6d9;
+    -fx-font-family: "Inter", "Segoe UI", "Noto Sans", "DejaVu Sans", sans-serif;
+    -fx-font-size: 13px;
+}
+
+.app-theme-dark#dock-panel-toolbox .label,
+.app-theme-dark#dock-panel-statistics .label {
+    -fx-text-fill: #d9dde1;
+}
+
+.app-theme-light#dock-panel-toolbox .label,
+.app-theme-light#dock-panel-statistics .label {
+    -fx-text-fill: #30353a;
+}
+
+.app-theme-dark#dock-panel-toolbox .button,
+.app-theme-dark#dock-panel-toolbox .toggle-button,
+.app-theme-dark#dock-panel-toolbox .menu-button,
+.app-theme-dark#dock-panel-statistics .button,
+.app-theme-dark#dock-panel-statistics .toggle-button,
+.app-theme-dark#dock-panel-statistics .menu-button {
+    -fx-background-color: #343a40;
+    -fx-text-fill: #e2e4e7;
+    -fx-background-radius: 4px;
+    -fx-border-color: #484f57;
+    -fx-border-radius: 4px;
+    -fx-border-width: 1px;
+    -fx-padding: 6px 9px;
+}
+
+.app-theme-light#dock-panel-toolbox .button,
+.app-theme-light#dock-panel-toolbox .toggle-button,
+.app-theme-light#dock-panel-toolbox .menu-button,
+.app-theme-light#dock-panel-statistics .button,
+.app-theme-light#dock-panel-statistics .toggle-button,
+.app-theme-light#dock-panel-statistics .menu-button {
+    -fx-background-color: #ffffff;
+    -fx-text-fill: #30353a;
+    -fx-background-radius: 4px;
+    -fx-border-color: #cbd0d5;
+    -fx-border-radius: 4px;
+    -fx-border-width: 1px;
+    -fx-padding: 6px 9px;
+}
+
+.app-theme-dark#dock-panel-toolbox .button:hover,
+.app-theme-dark#dock-panel-toolbox .toggle-button:hover,
+.app-theme-dark#dock-panel-statistics .button:hover,
+.app-theme-dark#dock-panel-statistics .toggle-button:hover {
+    -fx-background-color: #3d444b;
+    -fx-border-color: #626a73;
+}
+
+.app-theme-light#dock-panel-toolbox .button:hover,
+.app-theme-light#dock-panel-toolbox .toggle-button:hover,
+.app-theme-light#dock-panel-statistics .button:hover,
+.app-theme-light#dock-panel-statistics .toggle-button:hover {
+    -fx-background-color: #eceeef;
+    -fx-border-color: #aeb4ba;
+}
+
+.app-theme-dark#dock-panel-toolbox .text-field,
+.app-theme-dark#dock-panel-toolbox .text-area,
+.app-theme-dark#dock-panel-toolbox .combo-box-base,
+.app-theme-dark#dock-panel-statistics .text-field,
+.app-theme-dark#dock-panel-statistics .text-area,
+.app-theme-dark#dock-panel-statistics .combo-box-base {
+    -fx-background-color: #292e34;
+    -fx-control-inner-background: #292e34;
+    -fx-text-fill: #e2e4e7;
+    -fx-prompt-text-fill: #969da5;
+    -fx-border-color: #484f57;
+    -fx-border-radius: 4px;
+}
+
+.app-theme-light#dock-panel-toolbox .text-field,
+.app-theme-light#dock-panel-toolbox .text-area,
+.app-theme-light#dock-panel-toolbox .combo-box-base,
+.app-theme-light#dock-panel-statistics .text-field,
+.app-theme-light#dock-panel-statistics .text-area,
+.app-theme-light#dock-panel-statistics .combo-box-base {
+    -fx-background-color: #ffffff;
+    -fx-control-inner-background: #ffffff;
+    -fx-text-fill: #30353a;
+    -fx-prompt-text-fill: #777f87;
+    -fx-border-color: #cbd0d5;
+    -fx-border-radius: 4px;
+}
+
+.app-theme-dark#dock-panel-toolbox .app-icon-graphic,
+.app-theme-dark#dock-panel-statistics .app-icon-graphic {
+    -fx-fill: #e2e4e7;
+    -fx-stroke: #e2e4e7;
+}
+
+.app-theme-light#dock-panel-toolbox .app-icon-graphic,
+.app-theme-light#dock-panel-statistics .app-icon-graphic {
+    -fx-fill: #30353a;
+    -fx-stroke: #30353a;
+}
