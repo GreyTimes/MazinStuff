@@ -890,18 +890,27 @@ public final class MazeUIBuilder {
         // SHARED COMMANDS
         // --------------------------------------------------
 
+        // These are separate toolbar controls.
+        // Do not reuse the sidebar buttons here.
+
+        ToggleButton toolbarSolveToggle =
+                new ToggleButton("Show Solution");
+
+        ToggleButton toolbarPlayModeToggle =
+                new ToggleButton("Playable Mode");
+
         MazeToolbarBuilder.Commands commands =
                 new MazeToolbarBuilder.Commands(
                         new Button("New Maze"),
-                        loadMazeButton,
+                        new Button("Open"),
                         new Button("Save"),
-                        saveMazeButton,
-                        generateButton,
+                        new Button("Save As"),
+                        new Button("Generate"),
                         new Button("Pause"),
                         new Button("Resume"),
                         new Button("Stop"),
-                        showSolutionToggle,
-                        playModeToggle,
+                        toolbarSolveToggle,
+                        toolbarPlayModeToggle,
                         new Button("Zoom In"),
                         new Button("Zoom Out"),
                         new Button("Fit")
@@ -913,6 +922,17 @@ public final class MazeUIBuilder {
 
         ToolBar mainToolbar =
                 MazeToolbarBuilder.create(commands);
+
+        // Connect toolbar toggles to the real sidebar controls.
+        connectToolbarToggle(
+                toolbarSolveToggle,
+                showSolutionToggle
+        );
+
+        connectToolbarToggle(
+                toolbarPlayModeToggle,
+                playModeToggle
+        );
 
         // --------------------------------------------------
         // TOOL PANEL CONTENT
@@ -989,7 +1009,7 @@ public final class MazeUIBuilder {
                 "statistics",
                 "Statistics",
                 statisticsPanelContent,
-                DockablePanelManager.DockPosition.LEFT
+                DockablePanelManager.DockPosition.BOTTOM
         );
 
         SplitPane workspaceSplit =
@@ -1221,6 +1241,33 @@ public final class MazeUIBuilder {
         section.setCollapsible(true);
 
         return section;
+    }
+
+    private static void connectToolbarToggle(
+            ToggleButton toolbarToggle,
+            ToggleButton sidebarToggle
+    ) {
+        toolbarToggle.setSelected(sidebarToggle.isSelected());
+
+        toolbarToggle.disableProperty().bind(
+                sidebarToggle.disableProperty()
+        );
+
+        /*
+         * Toolbar clicks delegate to the actual sidebar control.
+         * Its existing action handler remains responsible for the
+         * application's gameplay or solution behavior.
+         */
+        toolbarToggle.setOnAction(event -> sidebarToggle.fire());
+
+        /*
+         * Changes made by controllers or the sidebar are reflected
+         * by the toolbar toggle.
+         */
+        sidebarToggle.selectedProperty().addListener(
+                (observable, oldValue, newValue) ->
+                        toolbarToggle.setSelected(newValue)
+        );
     }
 
     // --------------------------------------------------
